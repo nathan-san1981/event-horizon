@@ -77,8 +77,11 @@ const Music={on:true,ready:false,sfxOn:true,src:'game',st:null,world:0,lastEnd:-
     const T=Tone;
     this.master=new T.Volume(-7).toDestination();
     this.duckV=new T.Volume(0).connect(this.master);
-    this.crush=new T.BitCrusher(4);this.crush.wet.value=0;this.crush.connect(this.duckV);
-    this.bus=new T.Volume(0).connect(this.crush);
+    // glitch 'bit crush' without an AudioWorklet (v16): on busy Android phones the worklet BitCrusher could stall and
+    // silence all the music for good. A native WaveShaper staircase does the same job on the normal audio graph.
+    this.crush=new T.CrossFade(0);this.crush.wet=this.crush.fade;this.crush.connect(this.duckV);
+    this.crushWS=new T.WaveShaper(v=>Math.round(v*8)/8,4096);this.crushWS.connect(this.crush.b);
+    this.bus=new T.Volume(0);this.bus.connect(this.crush.a);this.bus.connect(this.crushWS);
     this.hall=new T.Reverb({decay:8,preDelay:.03,wet:1}).connect(this.duckV);
     this.send=new T.Gain(1).connect(this.hall);
     this.ping=new T.PingPongDelay({delayTime:'8n.',feedback:.4,wet:1});this.ping.connect(this.bus);this.ping.connect(this.send);
@@ -252,6 +255,8 @@ const Music={on:true,ready:false,sfxOn:true,src:'game',st:null,world:0,lastEnd:-
     }
   },
   pause(){if(this.ready)Tone.Transport.pause()},
+  // v16 watchdog (called every 2 s while you play): if the phone suspended the audio or the music clock stopped, restart it
+  keepAlive(){if(!this.ready)return;try{const c=Tone.getContext().rawContext;if(c.state==='suspended'||c.state==='interrupted')c.resume();if(this.on&&Tone.Transport.state!=='started')Tone.Transport.start()}catch(e){}},
   resume(){if(this.ready&&this.on)Tone.Transport.start()},
   setOn(v){this.on=v;if(!this.ready)return;this.master.mute=!v;if(v)Tone.Transport.start()},
   setSfxOn(v){this.sfxOn=v;if(this.sfxOut)this.sfxOut.gain.value=v?.9:0},
@@ -959,7 +964,7 @@ function dreamStillUpdate(t){const D=DR;
   if(t>11.5&&!D.said){D.said=1;show('skipBtn',true);$('skipBtn').style.zIndex=60;$('skipBtn').style.position='fixed'}}
 
 function startInside(){
-  S.dream=false;if(S.won&&S.t>=600){startDream();return}
+  S.dream=false;S.dreamNext=S.won&&S.t>=600;   // lived past 10:00: the whole journey first, then it was all a dream
   mode='inside';
   const tier=Math.min(tierFor(S.t),S.won?10:9);
   I={w:0,target:tier-1,px:0,py:0,objs:[],motes:[],dist:0,next:0,dwell:0,pull:0,fade:0,caught:0,capI:-1,capT:0,moteT:1,tier,
@@ -993,6 +998,7 @@ function spawnRow(st,z){
     I.objs.push({kind:'person',side,x:side*(st.street-1.1+rand(-.2,.2)),z:z+rand(0,st.gap),w:.4,d:.1,h:fam?1.7:1.75,fam,seed:rand(0,1000)})}
 }
 function insideUpdate(dt){
+  if(S.dreamNext&&style(I.w).final>.5){I.kd=(I.kd||0)+dt;if(I.kd>25){endInside();return}}
   if(I.flight){S.t+=dt;S.out+=dt*S.rate;hud(dt)}
   const st=style(I.w),inp=input();
   I.px=clamp(I.px+inp.x*dt*1.6,-1,1);I.py=clamp(I.py+inp.y*dt*1.6,-1,1);
@@ -1017,7 +1023,7 @@ function insideUpdate(dt){
   // No timer: you stay in your ending as long as you like.
   // the caption of the world you end in stays on screen
 }
-function endInside(){if(mode!=='inside'&&mode!=='dream')return;if(mode==='dream')dreamClose();show('skipBtn',false);finish()}
+function endInside(){if(mode!=='inside'&&mode!=='dream')return;if(mode==='inside'&&S.dreamNext){S.dreamNext=false;show('skipBtn',false);startDream();return}if(mode==='dream')dreamClose();show('skipBtn',false);finish()}
 function wrap(text,x,y,maxW,lh){const words=text.split(' ');let line='';for(const w of words){const t=line?line+' '+w:w;if(ctx.measureText(t).width>maxW&&line){ctx.fillText(line,x,y);y+=lh;line=w}else line=t}ctx.fillText(line,x,y)}
 function insideDraw(){
   const st=style(I.w),F=H*.9,hz=H*.42,cx=I.px*3,cy=1.6-I.py*1.1;
@@ -1486,7 +1492,7 @@ function buildPools(){
   P.field=new THREE.Mesh(new THREE.RingGeometry(.92,1,72),new THREE.MeshBasicMaterial({color:0x7fe3ff,blending:THREE.AdditiveBlending,transparent:true,opacity:.4,side:THREE.DoubleSide,depthWrite:false}));P.field.rotation.x=-Math.PI/2;P.field.visible=false;R3.sc.add(P.field);
   P.fieldIn=new THREE.Mesh(new THREE.CircleGeometry(1,48),new THREE.MeshBasicMaterial({color:0x2a9cff,blending:THREE.AdditiveBlending,transparent:true,opacity:.06,depthWrite:false}));P.fieldIn.rotation.x=-Math.PI/2;P.fieldIn.visible=false;R3.sc.add(P.fieldIn);
   P.pools=[];for(let i=0;i<26;i++){const m=new THREE.Mesh(new THREE.CircleGeometry(1,28),new THREE.MeshBasicMaterial({map:TEX.fire,blending:THREE.AdditiveBlending,transparent:true,depthWrite:false}));m.rotation.x=-Math.PI/2;m.position.y=.15;m.visible=false;R3.sc.add(m);P.pools.push(m)}
-  P.rockets=[];for(let i=0;i<40;i++){const g=new THREE.Group();const b=new THREE.Mesh((()=>{const q=new THREE.PlaneGeometry(.8,2.2);q.rotateX(-Math.PI/2);return q})(),new THREE.MeshBasicMaterial({color:0xffd27a}));const fl=glowSpr(0xff7a20,3);fl.position.z=-1.4;g.add(b,fl);g.visible=false;R3.sc.add(g);P.rockets.push(g)}
+  P.rockets=[];for(let i=0;i<150;i++){const g=new THREE.Group();const b=new THREE.Mesh((()=>{const q=new THREE.PlaneGeometry(.8,2.2);q.rotateX(-Math.PI/2);return q})(),new THREE.MeshBasicMaterial({color:0xffd27a}));const fl=glowSpr(0xff7a20,3);fl.position.z=-1.4;g.add(b,fl);g.visible=false;R3.sc.add(g);P.rockets.push(g)}
   P.booms=[];for(let i=0;i<12;i++){const m=new THREE.Mesh(new THREE.TorusGeometry(1,.3,6,14,4.4),new THREE.MeshBasicMaterial({color:0xffe066}));m.rotation.x=-Math.PI/2;const w=new THREE.Group();w.add(m,glowSpr(0xffd040,3.5));w.visible=false;R3.sc.add(w);P.booms.push(w)}
   P.holes=[];for(let i=0;i<4;i++){const g=new THREE.Group();const b=new THREE.Mesh(new THREE.CircleGeometry(1,32),new THREE.MeshBasicMaterial({color:0x000000}));b.rotation.x=-Math.PI/2;b.position.y=.3;
     const rg=new THREE.Mesh(new THREE.RingGeometry(.97,1.03,64),new THREE.MeshBasicMaterial({color:0xc58bff,blending:THREE.AdditiveBlending,transparent:true,side:THREE.DoubleSide,depthWrite:false}));rg.rotation.x=-Math.PI/2;rg.position.y=.32;
@@ -1871,6 +1877,7 @@ function g3Update(dt,rdt){
   G.tearA=Math.max(0,(G.tearA||0)-rdt*2.5);
   G.lvCool=(G.lvCool||0)-dt;if(G.pendLv>0&&!G.dead&&mode==='g3'&&G.lvCool<=0)g3Level();
   if(G.openChest&&mode==='g3'){const n=G.openChest;G.openChest=0;g3Chest(n)}
+  supUpdate(dt);
 }
 function bb(m,i,x,y,z,sx,sy,spin,camQ){DUM.position.set(x,y,z);DUM.quaternion.copy(camQ);if(spin)DUM.quaternion.multiply(QZ.setFromAxisAngle(ZAX,spin));DUM.scale.set(sx,sy,1);DUM.updateMatrix();m.setMatrixAt(i,DUM.matrix)}
 function g3Render(){
@@ -1909,7 +1916,7 @@ function g3Render(){
   {const pos=P.bolts.geometry.attributes.position.array;let k=0;for(const b of G.bolts){for(let i=0;i<b.pts.length-1&&k<2990;i++){const a=b.pts[i],c=b.pts[i+1];pos.set(a,k*3);pos.set(c,k*3+3);k+=2}}
    P.bolts.geometry.setDrawRange(0,k);P.bolts.geometry.attributes.position.needsUpdate=true}
   P.pools.forEach((m,i)=>{const q=G.pl[i];m.visible=!!q;if(q){m.position.set(q.x,.15,q.z);const f=1+Math.sin(t*14+i)*.06;m.scale.setScalar(q.r*f);m.material.opacity=Math.min(1,q.life*1.5)*.9}});
-  P.rockets.forEach((g,i)=>{const r=G.rk[i];g.visible=!!r;if(r){g.position.set(r.x,1.3,r.z);g.rotation.set(0,r.a,0)}});
+  P.rockets.forEach((g,i)=>{const r=i<G.rk.length?G.rk[i]:(G.sup&&G.sup[i-G.rk.length]);g.visible=!!r;if(r){g.position.set(r.x,1.3,r.z);g.rotation.set(0,r.a,0)}});
   P.booms.forEach((w,i)=>{const b=G.bm[i];w.visible=!!b;if(b){w.position.set(b.x,1.5,b.z);w.children[0].rotation.z=t*18;w.scale.setScalar(b.s)}});
   P.holes.forEach((g,i)=>{const h=G.hl[i];g.visible=!!h;if(h){const k=Math.min(1,(h.max-h.life)*4,h.life*3);g.position.set(h.x,0,h.z);g.userData.b.scale.setScalar(h.r*.2*k);g.userData.rg.scale.setScalar(h.r*k);g.userData.sw.scale.setScalar(h.r*.6*k);g.userData.sw.rotation.z=t*4;g.userData.rg.material.opacity=.42*k;g.userData.sw.material.opacity=.3*k}});
   P.moons.forEach(m=>{if(m.visible){m.userData.gl.material.opacity=.8+Math.sin(t*8)*.2}});
@@ -2228,12 +2235,12 @@ function g3Options(){
   const o=[];for(const k in EVO)if(G.w[k]&&!G.evo[k]&&L(k)>=5&&(G.ps[EVO[k].p]||0)>=1)o.push({kind:'evo',k});
   const wc=Object.keys(G.w).length,pc=Object.keys(G.ps).length,pool=[];G.oc=G.oc||{};
   for(const k in WP){const l=L(k);if(l>0&&l<5)pool.push({kind:'w',k,wt:3});else if(l===0&&wc<7)pool.push({kind:'w',k,wt:2.2});else if(l>=5)pool.push({kind:'oc',k,wt:1.3})}
-  for(const k in PS){const l=G.ps[k]||0;if(l>0&&l<5)pool.push({kind:'p',k,wt:1.8});else if(l===0&&pc<6)pool.push({kind:'p',k,wt:1.2});else if(l>=5&&l<10)pool.push({kind:'p',k,wt:.7})}
+  for(const k in PS){const l=G.ps[k]||0;if(l>0&&l<5)pool.push({kind:'p',k,wt:1.8});else if(l===0&&pc<6)pool.push({kind:'p',k,wt:1.2});else if(l>=5)pool.push({kind:'p',k,wt:l<10?.7:.3})}
   while(o.length<3&&pool.length){let s=0;for(const q of pool)s+=q.wt;let r=Math.random()*s,i=0;for(;i<pool.length-1;i++){r-=pool[i].wt;if(r<=0)break}o.push(pool.splice(i,1)[0])}
   if(!o.length)o.push({kind:'heal'});return o.slice(0,3)}
 function optInfo(o){
   if(o.kind==='oc'){const ev=G.evo[o.k],n=((G.oc&&G.oc[o.k])||0)+1;return {g:ev?EVO[o.k].g:WP[o.k].g,n:ev?EVO[o.k].n:WP[o.k].n,tag:'OVERCHARGE LV '+(5+n),d:'+25% damage. Max level is not the end.',pips:'★'.repeat(Math.min(5,n))+(n>5?' +'+(n-5):'')}}
-  if(o.kind==='p'&&(G.ps[o.k]||0)>=5){const D=PS[o.k],l=G.ps[o.k]+1;return {g:D.g,n:D.n,tag:'LV '+l,d:D.d,pips:'●●●●●'+'★'.repeat(l-5)}}
+  if(o.kind==='p'&&(G.ps[o.k]||0)>=5){const D=PS[o.k],l=G.ps[o.k]+1;return {g:D.g,n:D.n,tag:'LV '+l,d:l>10?D.d.replace(/\+?\d+%?/,m=>m)+' (a smaller boost past LV 10)':D.d,pips:'●●●●●'+'★'.repeat(Math.min(5,l-5))+(l>10?' +'+(l-10):'')}}
   return optInfo0(o)}
 function applyOpt(o){
   if(o.kind==='oc'){G.oc=G.oc||{};G.oc[o.k]=(G.oc[o.k]||0)+1;G.skDirty=true;return}
@@ -2403,6 +2410,85 @@ function dreadOverlay(){const k=G.dread||0;if(k<.03)return;const beat=Math.pow(M
   const g=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*.25,W/2,H/2,Math.max(W,H)*.75);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.6,`rgba(60,0,0,${k*.35})`);g.addColorStop(1,`rgba(150,0,10,${k*(.55+.3*beat)})`);
   ctx.fillStyle=g;ctx.fillRect(0,0,W,H)}
 
+/* ---- v16: SUPER, a counter-attack for when you are surrounded (Nathan 2026-11-28: "a bangai-o super attack",
+   "it needs to be something earned... like from loot boxes or leveling up", "make sure the game is still as hard") ----
+   You EARN supers: about one treasure chest in four holds one, and now and then a level-up offers "Full Burst +1"
+   instead of an upgrade. You can hold 2. Balanced with the bot so the game stays as hard (see balance.sh). Tap the glowing button lower right (or press space): a burst of homing missiles flies
+   out in every direction. The more monsters are close around you, the more missiles (20 when it is quiet, up to 110
+   when you are swamped). Things touching you are shoved back, and you can't be hurt for a moment. */
+const SUP={cap:2,lv:.12,chest:.25,base:20,per:1.1,max:110,r:16,dmg:60,inv:1.4,boss:.25};
+(function(){const st=document.createElement('style');st.textContent=`
+#g3sup{position:fixed;right:calc(14px + env(safe-area-inset-right));bottom:calc(70px + env(safe-area-inset-bottom));width:84px;height:84px;
+ border-radius:50%;border:0;padding:0;pointer-events:auto;z-index:5;display:grid;place-items:center;touch-action:none;-webkit-tap-highlight-color:transparent;
+ background:#ffb15a;opacity:1}
+#g3sup[hidden]{display:none}
+#g3sup span{width:70px;height:70px;border-radius:50%;background:rgba(12,9,22,.88);display:grid;place-items:center;align-content:center;
+ font:800 12px/1.1 var(--display);letter-spacing:.06em;color:#b9b0d4;text-align:center}
+#g3sup span b{display:block;font:700 17px var(--hud);color:#fff1d2;letter-spacing:0}
+#g3sup{animation:g3supp .9s ease-in-out infinite;box-shadow:0 0 26px #ff9a3c,0 0 6px #fff1d2}
+#g3sup span{color:#fff;background:radial-gradient(circle at 50% 40%,#ff8a5a,#b0183c 70%);font-size:12px;letter-spacing:.02em}
+@keyframes g3supp{50%{transform:scale(1.09)}}`;document.head.appendChild(st)})();
+const supBtn=document.createElement('button');supBtn.id='g3sup';supBtn.setAttribute('aria-label','Super attack');supBtn.innerHTML='<span>SUPER<b>×1</b></span>';supBtn.hidden=true;
+g3hud.appendChild(supBtn);
+supBtn.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();supFire()});
+addEventListener('keydown',e=>{if(e.key===' '&&mode==='g3'){e.preventDefault();supFire()}});
+function supInit(){if(G.supC===undefined)G.supC=0;G.sup=G.sup||[];G.supH=0}
+function supGive(n,why){if(!G)return 0;supInit();const got=Math.max(0,Math.min(SUP.cap,G.supC+n)-G.supC);G.supC+=got;
+  if(got){let seen=false;try{seen=localStorage.getItem('eh-suphint')==='1';localStorage.setItem('eh-suphint','1')}catch(e){}
+    if(!seen)setTimeout(()=>{if(G&&mode==='g3')banner('SUPER!','tap the glowing button when you are surrounded','gold',2.6)},400)}
+  supHud();return got}
+// level-ups: sometimes one of the three cards is "Full Burst +1" (never the first card, so chests don't pick it)
+const g3OptionsSup=g3Options;
+g3Options=function(){const o=g3OptionsSup();if(G&&!G.autoPick&&(G.supC||0)<SUP.cap&&o.length>=2&&Math.random()<SUP.lv)o[Math.min(2,o.length)]={kind:'sup'};return o.slice(0,3)};
+const optInfoSup=optInfo;
+optInfo=function(o){if(o.kind==='sup')return {g:'🚀',n:'Full Burst',tag:'SUPER +1',d:'A storm of homing missiles for when you are surrounded. You hold '+(G.supC||0)+' of '+SUP.cap+'.',pips:''};return optInfoSup(o)};
+const applyOptSup=applyOpt;
+applyOpt=function(o){if(o.kind==='sup'){supGive(1);return}return applyOptSup(o)};
+// treasure chests: each one also gives a super
+const g3ChestSup=g3Chest;
+g3Chest=function(n){g3ChestSup(n);const got=Math.random()<SUP.chest?supGive(1):0;let el=$('g3supgot');
+  if(!el){el=document.createElement('p');el.id='g3supgot';el.style.cssText='margin:0;font:600 15px var(--hud);color:#ffb15a';$('g3got').insertAdjacentElement('afterend',el)}
+  el.textContent=got?'🚀 +1 SUPER (you hold '+G.supC+')':''};
+function supDmg(){return SUP.dmg*(1+G.t/DIF.hpA+Math.pow(G.t/DIF.hpB,2))*PW()*(G.dmgMul||1)}
+function supFire(){
+  if(!G||G.dead||mode!=='g3'||!(G.supC>0))return;
+  G.supC--;const p=G.p,near=[];
+  qry(p.x,p.z,SUP.r,e=>{if(!e.dead&&Math.hypot(e.x-p.x,e.z-p.z)<SUP.r)near.push(e)});
+  near.sort((a,b)=>Math.hypot(a.x-p.x,a.z-p.z)-Math.hypot(b.x-p.x,b.z-p.z));
+  const n=Math.round(clamp(SUP.base+near.length*SUP.per,SUP.base,SUP.max)),d=supDmg();
+  for(let i=0;i<n;i++)G.sup.push({x:p.x,z:p.z,a:i/n*TAU+rand(-.05,.05),life:2.8,age:0,v:rand(20,26),tg:near.length?near[i%near.length]:null});
+  // the counter: everything touching you is thrown back and hurt
+  qry(p.x,p.z,7,e=>{const dx=e.x-p.x,dz=e.z-p.z,r=Math.hypot(dx,dz)||1;if(r>7)return;if(e.boss===undefined){e.x+=dx/r*5;e.z+=dz/r*5}hitE(e,d*.5*(e.boss!==undefined?SUP.boss:1),true)});
+  G.inv=Math.max(G.inv,SUP.inv);G.flash=Math.max(G.flash,.9);G.shake=Math.max(G.shake,1);
+  flashAt(p.x,2,p.z,32,0xffd0a0,.5);burst(p.x,2,p.z,0xffb15a,90,36);burst(p.x,2,p.z,0x7fe3ff,40,24);
+  sfx('bigboom');sfx('rocket');banner(`FULL BURST ×${n}`,near.length>=40?'surrounded? not any more':'','gold',1.2);supHud(true)}
+function supUpdate(dt){
+  if(!G)return;if(G.supC===undefined)supInit();
+  if(!G.dead&&mode==='g3'){G.kaT=(G.kaT||0)-dt;if(G.kaT<=0){G.kaT=2;try{Music.keepAlive&&Music.keepAlive()}catch(e){}}}
+  if(G.sup.length){const d=supDmg();let booms=0;
+    for(const m of G.sup){m.life-=dt;m.age+=dt;
+      if(m.age>.2){if(!m.tg||m.tg.dead)m.tg=nearestTo(m.x,m.z,45);
+        if(m.tg){const want=Math.atan2(m.tg.x-m.x,m.tg.z-m.z);let da=want-m.a;while(da>Math.PI)da-=TAU;while(da<-Math.PI)da+=TAU;m.a+=clamp(da,-9*dt,9*dt)}}
+      const v=m.age<.2?m.v:46;m.x+=Math.sin(m.a)*v*dt;m.z+=Math.cos(m.a)*v*dt;
+      if(Math.random()<.5)burst(m.x,1.4,m.z,m.age<.2?0xfff1d2:0xffa050,1,3,.3);
+      let boom=m.life<=0;if(!boom&&m.age>.12)qry(m.x,m.z,.9,()=>{boom=true});
+      if(boom){m.dead=true;booms++;burst(m.x,1,m.z,0xff8a3a,8,14);if(booms%6===1)flashAt(m.x,2,m.z,9,0xff8a3a,.22);
+        qry(m.x,m.z,4.2,e=>{if(Math.hypot(e.x-m.x,e.z-m.z)<4.2+e.r*.5)hitE(e,d*(e.boss!==undefined?SUP.boss:1),true)})}}
+    if(booms)sfx(booms>8?'bigboom':'boom');
+    G.sup=G.sup.filter(m=>!m.dead)}
+  G.supH-=dt;if(G.supH<=0)supHud()}
+function supHud(){if(!G)return;G.supH=.1;const n=G.dead?0:(G.supC||0);supBtn.hidden=!n;
+  const lab='SUPER<b>×'+n+'</b>';if(supBtn.dataset.l!==lab){supBtn.dataset.l=lab;supBtn.firstChild.innerHTML=lab}}
+
+/* ---- v16: boosts keep levelling past 10, with smaller gains (Nathan's son 2026-11-28: "how do you decide power ups cap
+   out at 10 if we keep scaling up" -> Nathan: yes). Up to 10 nothing changes. Each level past 10 is worth under half a level,
+   and a little less each time after that, so they never run away: endless levels add at most 3 levels' worth. */
+function psEff(l){l=l||0;return l<=10?l:10+3*(1-Math.pow(.85,l-10))}
+stats=function(){const ps=G.ps,E=k=>psEff(ps[k]);G.dmgMul=1+.2*E('might');G.cdMul=Math.pow(.9,E('haste'));G.spd=15*(1+.12*E('swift'));G.area=1+.15*E('reach');G.mag=6.5*(1+.45*E('magnet'));G.regen=E('regen')};
+const applyOptP10=applyOpt;
+applyOpt=function(o){const was=o&&o.kind==='p'?(G.ps[o.k]||0):0;applyOptP10(o);
+  if(o&&o.kind==='p'&&o.k==='vital'&&was>=10){const cut=25-Math.round(25*(psEff(was+1)-psEff(was)));G.p.max-=cut;G.p.hp=Math.min(G.p.max,G.p.hp)}};
+
 /* ---------- loop ---------- */
 let last=performance.now();
 function frame(now){
@@ -2419,5 +2505,5 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||''}:null,chars:CHARS,mode:()=>mode,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside()};
+window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||''}:null,chars:CHARS,mode:()=>mode,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},god:()=>{if(G)G.god=true},jumpT:t=>{if(G)G.t=t}}:{})};
 })();
