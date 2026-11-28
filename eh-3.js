@@ -1008,12 +1008,14 @@ function insideUpdate(dt){
   for(const m of I.motes){m.z-=v*dt;m.t+=dt;
     if(m.z<1.6&&m.z>0&&Math.abs(m.x-cx)<.75&&Math.abs(m.y-cy)<.75){m.got=true;I.caught++;I.w=Math.min(I.target,I.w+.14);if(I.flight){S.xp+=1;S.eaten+=1}Music.chime()}}
   I.motes=I.motes.filter(m=>!m.got&&m.z>.3);
-  if(I.w<I.target)I.w=Math.min(I.target,I.w+dt*(I.tour?.2:I.flight?.28:.26));else I.dwell+=dt;
+  if(I.w<I.target){const lim=(I.flight||I.tour)?I.target:Math.min(I.target,Math.max(0,I.capI)+(I.capT>=6?1.49:.49));I.w=Math.max(Math.min(I.w,I.target),Math.min(lim,I.w+dt*(I.tour?.2:I.flight?.28:.26)))}else I.dwell+=dt;
   if(I.flight&&I.w>=I.target&&I.dwell>1.2){S.stage++;S.stageT=0;S.child=null;mode='play';show('hud',true);I=null;return}
-  const ci=Math.floor(I.w+.5);if(ci!==I.capI){I.capI=ci;I.capT=0}I.introT=(I.introT||0)+dt;if(I.introT<7&&!I.flight)I.capT=0;else I.capT+=dt;
+  const ci=Math.floor(I.w+.5);I.introT=(I.introT||0)+dt;if(I.capI<0){I.capI=ci;I.capT=0;I.capF=0}
+  const capNext=ci>I.capI;if(I.introT<7&&!I.flight){I.capT=0;I.capF=0}else{I.capT+=dt;if(capNext&&I.capT>=6)I.capF=Math.max(0,(I.capF||0)-dt/.5);else I.capF=Math.min(1,(I.capF||0)+dt/.5)}
+  if(capNext&&I.capT>=6&&I.capF<=0){I.capI++;I.capT=0;I.capF=0}
   Music.setP(I.w/9);Music.setWorld(Math.floor(I.w+.5));
   // No timer: you stay in your ending as long as you like.
-  if(I.w>=I.target&&I.capT>9)I.capT=9; // keep the caption gone once read
+  // the caption of the world you end in stays on screen
 }
 function endInside(){if(mode!=='inside'&&mode!=='dream')return;if(mode==='dream')dreamClose();show('skipBtn',false);finish()}
 function wrap(text,x,y,maxW,lh){const words=text.split(' ');let line='';for(const w of words){const t=line?line+' '+w:w;if(ctx.measureText(t).width>maxW&&line){ctx.fillText(line,x,y);y+=lh;line=w}else line=t}ctx.fillText(line,x,y)}
@@ -1166,7 +1168,7 @@ function insideDraw(){
     ctx.fillStyle=`rgba(255,255,255,${A2})`;let fs=Math.round(Math.min(32,W*.08));do{ctx.font=`800 ${fs}px Syne, sans-serif`;fs-=2}while(ctx.measureText('Out the other side').width>W-48&&fs>14);ctx.lineWidth=5;ctx.strokeStyle=`rgba(0,0,0,${A2*.6})`;ctx.strokeText('Out the other side',W/2,top+30);ctx.fillText('Out the other side',W/2,top+30);
     ctx.font='400 15px "Chakra Petch", monospace';ctx.fillStyle=`rgba(255,255,255,${A2*.95})`;wrap('A black hole can be a door. You fell through this one and popped out in another universe. How deep you fell decides which one you landed in.',W/2,top+62,Math.min(340,W-64),21);ctx.textAlign='start'}
   // caption for the world you're in
-  const ci=clamp(I.capI,0,9),A=Math.min(1,I.capT/1.2)*Math.max(0,Math.min(1,(9-I.capT)/1.5));
+  const ci=clamp(I.capI,0,9),A=I.capF||0;
   if(A>0){
     const lightSky=1-dark>.5,ink=lightSky?'20,16,30':'236,230,247';
     ctx.textAlign='center';ctx.fillStyle=`rgba(${ink},${A*.75})`;ctx.font='600 12px "Chakra Petch", monospace';
@@ -2417,5 +2419,5 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||''}:null,chars:CHARS,mode:()=>mode,pause:()=>togglePause(),endInside:()=>endInside()};
+window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||''}:null,chars:CHARS,mode:()=>mode,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside()};
 })();
