@@ -923,13 +923,13 @@ function startDream(){
   wrap.style.cssText='position:fixed;inset:0;z-index:40;background:#fff;overflow:hidden';
   const v=document.createElement('video');v.muted=true;v.playsInline=true;v.setAttribute('playsinline','');v.preload='auto';
   v.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 2.4s ease, filter 3s ease;filter:blur(14px) brightness(1.6)';
-  v.src=URL.createObjectURL(b64Blob(DREAMV[who],'video/mp4'));wrap.appendChild(v);
+  v.src=DREAMV[who];wrap.appendChild(v);
   const cap=document.createElement('div');cap.style.cssText='position:absolute;left:0;right:0;bottom:11%;text-align:center;font:800 clamp(22px,7vw,34px)/1.35 Syne,sans-serif;color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.85);padding:0 18px';
   wrap.appendChild(cap);document.body.appendChild(wrap);
   DR.v=v;DR.cap=cap;DR.wrap=wrap;
   // the clip's own sound goes through the game's (already unlocked) audio, so iPhones play it too
   DR.audio=null;
-  try{const ctx=Tone.getContext().rawContext;fetch(URL.createObjectURL(b64Blob(DREAMA[who],'audio/mpeg'))).then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).then(buf=>{DR.buf=buf;DR.ctx=ctx}).catch(()=>{})}catch(e){}
+  try{const ctx=Tone.getContext().rawContext;fetch(DREAMA[who]).then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b)).then(buf=>{DR.buf=buf;DR.ctx=ctx}).catch(()=>{})}catch(e){}
 }
 function dreamUpdate(dt){
   const D=DR;D.t+=dt;const t=D.t;
