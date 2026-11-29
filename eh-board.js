@@ -55,7 +55,7 @@
 
   function listHTML(b, opts = {}) {
     if (!b.top.length) return `<p class="msg">Nobody is on the board yet. ${opts.cta || ''}</p>`;
-    const row = r => `<li class="${r.me ? 'me' : ''} ${r.rank === 1 ? 'r1' : ''}"><span class="rk">${r.rank === 1 ? '🏆' : '#' + r.rank}</span><span>${charE(r.char)}</span><span class="nm">${esc(r.name)}${r.me ? ' (you)' : ''}</span><span class="t">${tm(r.t)}</span></li>`;
+    const row = r => `<li class="${r.me ? 'me' : ''} ${r.rank === 1 ? 'r1' : ''}" data-sc="row" data-id="${esc(r.id || '')}"><span class="rk">${r.rank === 1 ? '🏆' : '#' + r.rank}</span><span>${charE(r.char)}</span><span class="nm">${esc(r.name)}${r.me ? ' (you)' : ''}${r.cups ? `<span class="cup">🏆${r.cups > 1 ? '×' + r.cups : ''}</span>` : ''}</span><span class="t">${tm(r.t)}</span></li>`;
     let h = '<ol>' + b.top.map(row).join('');
     if (b.me && b.me.rank > b.top.length) h += `<li class="gap">⋯</li>` + row(b.me);
     return h + '</ol>';
@@ -101,7 +101,7 @@
   function show(box, b) {
     const R = b.run;
     const head = R ? `<p class="msg">This run: <b>${tm(R.t)}</b>, place <b>#${R.rank}</b>${R.newbest ? ' · your new best!' : ''}</p>` : '';
-    box.innerHTML = `<h3>Leaderboard</h3>${head}${listHTML(b)}${standLine(b)}<p class="msg">Playing as <b>${esc(ls.get('eh-name') || '')}</b> · <button class="link" data-lb="rename">change name</button></p>`;
+    box.innerHTML = `<h3>Leaderboard</h3>${head}${listHTML(b)}${standLine(b)}<p class="msg">Playing as <b>${esc(ls.get('eh-name') || '')}</b> · <button class="link" data-lb="rename">change name</button>${window.EH_SOCIAL && b.me ? ` · <button class="link" data-sc="dareall">⚔️ challenge everyone to beat your best</button>` : ''}</p>`;
   }
   function askName(box, r, err) {
     box.innerHTML = `<h3>Leaderboard</h3><p class="msg">You lived <b>${tm(r.t)}</b>. Put your name on the board?</p>
@@ -130,7 +130,7 @@
     const c = v.querySelector('.card'); v.hidden = false;
     c.innerHTML = `<h3>🏆 Leaderboard</h3><p class="msg">Longest time alive in the black hole. Loading…</p>`;
     let inner;
-    try { const b = await call('/top?pid=' + pid); inner = `<p class="msg">Longest time alive in the black hole.</p>${listHTML(b, { cta: 'Be the first!' })}${standLine(b)}`; }
+    try { const b = await call('/top?pid=' + pid); inner = `<p class="msg">Longest time alive in the black hole.</p>${listHTML(b, { cta: 'Be the first!' })}${standLine(b)}${window.EH_SOCIAL && b.top.length > 1 ? '<p class="msg">Tap a name to challenge them ⚔️ · 🏆 = tournament wins</p>' : ''}`; }
     catch (e) { inner = `<p class="msg">${esc(e.message)}</p>`; }
     c.innerHTML = `<h3>🏆 Leaderboard</h3>${inner}<button class="ghost" data-lb="close">Close</button>`;
   }
