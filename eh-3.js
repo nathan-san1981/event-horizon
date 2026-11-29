@@ -948,6 +948,10 @@ function dreamUpdate(dt){
   const lines=[[dur*.1,'You wake up.'],[dur*.4,'It was just a dream.'],[dur*.72,'Nothing happened.']];
   const shown=lines.filter(l=>D.started&&(D.v.ended||T>=l[0])).map(l=>l[1]);
   const txt=shown.join('<br>');if(txt!==D.last){D.last=txt;D.cap.innerHTML=txt}
+  // the clip cannot play (failed to load or decode, or stuck for 6 s): never leave the player on a white screen
+  if(!D.v.ended&&!D.stuck){const ct=D.v.currentTime;if(ct!==D.lastCT){D.lastCT=ct;D.prog=t}
+    if(D.v.error||(t>(D.started?0:3)&&t-(D.prog||0)>6)){D.stuck=1;D.v.style.opacity='0';
+      if(!D.said){D.said=1;show('skipBtn',true);$('skipBtn').style.zIndex=60;$('skipBtn').style.position='fixed'}}}
   if(D.v.ended&&!D.said){D.said=1;show('skipBtn',true);$('skipBtn').style.zIndex=60;$('skipBtn').style.position='fixed';D.v.style.transition='transform 30s linear';D.v.style.transform='scale(1.08)'}
 }
 function dreamClose(){if(!DR)return;try{DR.src&&DR.src.stop()}catch(e){}if(DR.wrap)DR.wrap.remove();DR=null}
@@ -2980,6 +2984,91 @@ function frame(now){
   draw(dt);
   requestAnimationFrame(frame);
 }
+/* ---- the 12-minute ending, 18+ horror. ON BY DEFAULT ON BOTH HOMES (public GitHub link AND Infinite Table). ----
+   Nathan 2026-11-28: "if you get over 12 minutes, the dream sequence still shows but you get out of bed and you see a
+   huge black hole out of the window and it sucks you in - horrifyingly with horrifying music".
+   Both films approved 2026-11-29 ("queens gravity was fine", "astronaut is fine, package both").
+   2026-11-29, asked directly in chat nathan-01: "yes on both" = on the public link too AND on by default. This REPLACES
+   the older rule "18+ only on Infinite Table, off by default" - do not undo it. Players can turn it off in the pause menu.
+   Added by mk18.py (dist/ -> dist-it/); BOTH homes are published from dist-it/. The film is the approved cut, picture and
+   sound exactly as made by horror/mkmovie3.py (horror/mkhole.py cuts the game copies). */
+const HOLE_T=720,EH_HOLE={"queen":{"v":"eh-543d5e4c2a39.mp4","a":"eh-2266ad7744c6.mp3","d":58.458},"astro":{"v":"eh-23e2ab182f9f.mp4","a":"eh-884e726285a6.mp3","d":58.458}};
+let holeSeen=false;
+function holeOn(){try{return localStorage.getItem('eh-18')!=='off'}catch(e){return true}}
+function holeWho(){return (CHARS[charI]||{}).id==='queen'?'queen':'astro'}
+// pause menu switch: on unless turned off, one tap each way
+(function(){const tg=document.querySelector('#pause .toggles');if(!tg)return;
+  const b=document.createElement('button');b.className='ghost';b.id='h18Btn';
+  const lab=()=>{b.textContent='🩸 Horror (18+): '+(holeOn()?'on':'off')};
+  b.onclick=()=>{try{localStorage.setItem('eh-18',holeOn()?'off':'on')}catch(e){}lab()};
+  lab();tg.appendChild(b)})();
+// try-out only: ?jump=hole dies at 12:05 (journey, wake-up clip, then the film if the switch is on)
+const demoJumpH=demoJump;
+demoJump=function(){demoJumpH();if(G&&/[?&]jump=hole\b/.test(location.search)){G.t=725;G.beyond=true;G.won=true;G.p.hp=0}};
+const dreamUpdateH=dreamUpdate;
+dreamUpdate=function(dt){
+  const D=DR;if(!D)return;
+  const want=!!D.v&&holeOn()&&!!S&&S.t>=HOLE_T&&!(D.hole&&D.hole.dead);
+  if(want&&!D.pre)holePre(D);               // fetch the film while the wake-up clip plays
+  if(want&&!D.hole)D.said=1;                // keep the exit button back: there is more
+  dreamUpdateH(dt);
+  if(!want||DR!==D)return;
+  if(!D.hole&&(D.v.ended||D.stuck))holeStart(D);   // a wake-up clip that cannot play goes straight on to the film
+  if(D.hole)holeUpdate(D,dt)};
+const dreamCloseH=dreamClose;
+dreamClose=function(){const D=DR;if(D&&D.hole)holeCut(D.hole);if(D&&D.pre&&D.pre.url){try{URL.revokeObjectURL(D.pre.url)}catch(e){}}dreamCloseH()};
+const finishH=finish;
+finish=function(){finishH();if(!holeSeen||S.tour)return;holeSeen=false;
+  try{$('endTitle').textContent='Never a dream';$('endText').textContent=`You lived ${fmt(S.t,true)} in the black hole. It was never a dream.`;
+    $('endingLine').textContent='Secret ending: Never a dream';$('nextLine').textContent='You made it past 12 minutes.'}catch(e){}};
+function holePre(D){const M=EH_HOLE[holeWho()],P=D.pre={dur:M.d};
+  fetch(M.v).then(r=>{if(!r.ok)throw 0;return r.blob()}).then(b=>{P.url=URL.createObjectURL(b)}).catch(()=>{P.bad=1});
+  try{const c=Tone.getContext().rawContext;P.ctx=c;fetch(M.a).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>c.decodeAudioData(b)).then(buf=>{P.buf=buf}).catch(()=>{})}catch(e){}}
+function holeStart(D){
+  const v=document.createElement('video');v.muted=true;v.playsInline=true;v.setAttribute('playsinline','');v.preload='auto';
+  v.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .5s ease';
+  const cap=document.createElement('div');cap.style.cssText=D.cap.style.cssText+';opacity:0;transition:opacity .8s ease';
+  D.wrap.appendChild(v);D.wrap.appendChild(cap);
+  D.hole={v,cap,P:D.pre,t:0,chk:0,last:''}}
+function holeGiveUp(D){const h=D.hole;h.dead=true;try{h.v.remove();h.cap.remove()}catch(e){}   // the film did not arrive: the dream ending stands
+  show('skipBtn',true);$('skipBtn').style.zIndex=60;$('skipBtn').style.position='fixed'}
+function holePos(h){return h.done?h.dur+(performance.now()-h.endAt)/1000:h.v.currentTime}
+function holeCut(h){if(h.src){try{h.src.stop()}catch(e){}h.src=null}}
+function holeSound(h){const P=h.P;holeCut(h);if(!P.buf||(Music.on===false&&Music.sfxOn===false))return;
+  const pos=Math.max(0,holePos(h));if(pos>=P.buf.duration-.05)return;
+  try{const s=P.ctx.createBufferSource();s.buffer=P.buf;const g=P.ctx.createGain();g.gain.value=.9;s.connect(g).connect(P.ctx.destination);s.start(0,pos);h.src=s;h.a0=P.ctx.currentTime-pos}catch(e){}}
+// the sound follows the picture: after a stall, or a switch to another app and back, it picks up where the film is
+function holeSync(h){const P=h.P;if(!P.buf||!P.ctx)return;const pos=holePos(h);if(pos>=P.buf.duration-.05)return;if(!h.src||Math.abs((P.ctx.currentTime-h.a0)-pos)>.35)holeSound(h)}
+function holeUpdate(D,dt){
+  const h=D.hole,P=h.P;if(h.dead)return;h.t+=dt;
+  if(!h.asked){                                                    // wait for the film (it has had the whole wake-up clip to arrive)
+    if(P.url){h.asked=h.t;h.v.src=P.url;h.v.play().catch(()=>{})}
+    else if(P.bad||h.t>20)holeGiveUp(D);
+    return}
+  if(!h.started){
+    if(h.v.currentTime>0){h.started=true;holeSeen=true;h.v.style.opacity='1';D.v.style.opacity='0';D.cap.style.display='none';D.wrap.style.background='#000';holeSound(h)}
+    else if(h.v.error||h.t-h.asked>10)holeGiveUp(D);
+    else if(h.v.paused&&h.t-h.asked>(h.again||0)+1){h.again=h.t-h.asked;h.v.play().catch(()=>{})}
+    return}
+  if(!h.done){
+    h.chk-=dt;if(h.chk<=0){h.chk=.5;if(h.v.paused&&!h.v.ended)h.v.play().catch(()=>{});holeSync(h)}
+    if(h.v.ended||h.v.currentTime>=(h.v.duration||P.dur)-.04){h.done=true;h.dur=h.v.duration||P.dur;h.endAt=performance.now();h.v.style.transition='opacity .08s';h.v.style.opacity='0';holeSync(h)}
+    return}
+  h.chk-=dt;if(h.chk<=0){h.chk=.5;holeSync(h)}
+  const e=(performance.now()-h.endAt)/1000;let txt=e>1.6?'It was never a dream.':'';
+  if(e>4&&!h.win){h.win=1;holeWinScreen(D,h)}
+  if(e>7)txt='It was never a dream.<br><span style="font-size:.62em;font-weight:600;letter-spacing:.06em;animation:holeIn .8s ease both">You went further than anyone.<br>You lived '+fmt(S.t,false)+'.</span>';
+  if(e>9&&!h.exit){h.exit=1;show('skipBtn',true);$('skipBtn').style.zIndex=60;$('skipBtn').style.position='fixed'}
+  if(txt!==h.last){h.last=txt;h.cap.innerHTML=txt;h.cap.style.opacity=txt?'1':'0'}}
+// the win: a slow rainbow behind the last words (the win music is the end of the film's own sound)
+function holeWinScreen(D,h){const r=document.createElement('div');
+  r.style.cssText='position:absolute;inset:-20%;opacity:0;transition:opacity 3s ease;background:conic-gradient(from 0deg,#ff3b6b,#ffb15a,#ffe96b,#5dff9a,#4fd8ff,#8a7bff,#ff6bf0,#ff3b6b);filter:blur(40px) saturate(1.2);animation:holeSpin 14s linear infinite';
+  if(!document.getElementById('holeKF')){const st=document.createElement('style');st.id='holeKF';st.textContent='@keyframes holeSpin{to{transform:rotate(360deg)}}@keyframes holeIn{from{opacity:0}to{opacity:1}}';document.head.appendChild(st)}
+  D.wrap.insertBefore(r,h.cap);requestAnimationFrame(()=>{r.style.opacity='.85'})}
+// test window (this computer only)
+if(location.hostname==='127.0.0.1')window.EH18=()=>{const D=DR,h=D&&D.hole;return {on:holeOn(),who:holeWho(),dream:!!D,pre:D&&D.pre?{url:!!D.pre.url,buf:D.pre.buf?+D.pre.buf.duration.toFixed(2):0,bad:!!D.pre.bad}:null,
+  hole:h?{t:+h.t.toFixed(1),started:!!h.started,done:!!h.done,dead:!!h.dead,vt:+h.v.currentTime.toFixed(2),snd:!!h.src,drift:h.src?+((h.P.ctx.currentTime-h.a0)-holePos(h)).toFixed(3):null,ctx:h.P.ctx?h.P.ctx.state:'',txt:h.cap.textContent,win:!!h.win,exit:!!h.exit}:null,wake:D&&D.v?+D.v.currentTime.toFixed(2):null,wakeEnded:!!(D&&D.v&&D.v.ended)}};
+
 requestAnimationFrame(frame);
-window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||''}:null,chars:CHARS,v:'510e8d0237',mirror:{snap:mirSnap,open:mirOpen,feed:mirFeed,close:mirClose,failed:()=>MIR.failed,stat:()=>({on:MIR.on,ready:MIR.ready,drawn:MIR.drawn,got:MIR.got,applied:MIR.applied,lead:+(MIR.newest-MIR.lt).toFixed(3),q:MIR.q.length,err:MIR.err,why:MIR.lastErr||'',r:+MIR.r.toFixed(2),hold:MIR.lastMode})},mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t},boss:()=>{if(G)G.bossT=0},mfail:()=>{MIR.failed=true},noauto:()=>{if(G)G.autoPick=false},snd:()=>{try{return [Tone.Transport.state,!!Music.ready,Music.src,!!Music.asleep]}catch(e){return [String(e)]}},st:()=>G?{px:+G.p.x.toFixed(2),pz:+G.p.z.toFixed(2),hp:Math.round(G.p.hp),en:G.en.length,t:+G.t.toFixed(2),time:+G.time.toFixed(3),lvl:G.lvl,kills:G.kills,boss:!!G.boss,gm:G.gm.length,b:G.b.length,eb:G.eb.length,pk:G.pk.length,w:Object.keys(G.w).join(','),bt:G.btT>0,star:G.starT>0,nuke:!!G.nuke,sup:G.sup?G.sup.length:0,supC:G.supC||0,dead:!!G.dead,mode}:null,ens:()=>G?G.en.filter(e=>e._i).slice(0,4000).map(e=>[e._i,+e.x.toFixed(2),+e.z.toFixed(2),e.t,e.el?1:0,e.child?1:0,+(e.s||0).toFixed(2),+(e.hp/e.max).toFixed(2)]):[]}:{})};
+window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||''}:null,chars:CHARS,v:'6417c76560',mirror:{snap:mirSnap,open:mirOpen,feed:mirFeed,close:mirClose,failed:()=>MIR.failed,stat:()=>({on:MIR.on,ready:MIR.ready,drawn:MIR.drawn,got:MIR.got,applied:MIR.applied,lead:+(MIR.newest-MIR.lt).toFixed(3),q:MIR.q.length,err:MIR.err,why:MIR.lastErr||'',r:+MIR.r.toFixed(2),hold:MIR.lastMode})},mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t},boss:()=>{if(G)G.bossT=0},mfail:()=>{MIR.failed=true},noauto:()=>{if(G)G.autoPick=false},snd:()=>{try{return [Tone.Transport.state,!!Music.ready,Music.src,!!Music.asleep]}catch(e){return [String(e)]}},st:()=>G?{px:+G.p.x.toFixed(2),pz:+G.p.z.toFixed(2),hp:Math.round(G.p.hp),en:G.en.length,t:+G.t.toFixed(2),time:+G.time.toFixed(3),lvl:G.lvl,kills:G.kills,boss:!!G.boss,gm:G.gm.length,b:G.b.length,eb:G.eb.length,pk:G.pk.length,w:Object.keys(G.w).join(','),bt:G.btT>0,star:G.starT>0,nuke:!!G.nuke,sup:G.sup?G.sup.length:0,supC:G.supC||0,dead:!!G.dead,mode}:null,ens:()=>G?G.en.filter(e=>e._i).slice(0,4000).map(e=>[e._i,+e.x.toFixed(2),+e.z.toFixed(2),e.t,e.el?1:0,e.child?1:0,+(e.s||0).toFixed(2),+(e.hp/e.max).toFixed(2)]):[]}:{})};
 })();
