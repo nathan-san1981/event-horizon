@@ -2973,7 +2973,8 @@ function mirFrame(rdt){
    "should be as easy as tapping". Every 3 minutes, and whenever the game comes back into view, it asks the site for the
    current page and compares the game-file stamp (eh-3.js?v=...). When a newer game is out, a pill shows on the title,
    game-over and pause screens (never in the middle of a run). One tap loads the new version; the address gets a fresh
-   ?u= so GitHub's 10-minute cache can't hand back the old page. Off in ?perf/?bench and on file:// copies. ---- */
+   ?u= so GitHub's 10-minute cache can't hand back the old page. Off in ?perf/?bench and on file:// copies.
+   When the check finds this copy is the newest, a small "✓ Latest version" line shows on the same screens instead. ---- */
 (function(){
   const mine=(()=>{const s=[...document.scripts].map(x=>x.src||'').find(x=>/eh-3\.js\?v=/.test(x));return s?s.split('v=')[1].slice(0,8):''})();
   if(!mine||PF.perf||PF.bench||location.protocol==='file:')return;
@@ -2984,20 +2985,26 @@ function mirFrame(rdt){
     'border:0;border-radius:999px;padding:12px 20px;font:600 15px/1.2 Inter,system-ui,sans-serif;color:#141019;background:#f6ad55;'+
     'box-shadow:0 6px 24px rgba(0,0,0,.45);cursor:pointer;max-width:calc(100vw - 32px);white-space:nowrap';
   document.body.appendChild(pill);
+  // Nathan: "put something that says latest version": a quiet line when this copy is the newest one
+  const okL=document.createElement('div');okL.id='ehLatest';okL.hidden=true;okL.textContent='✓ Latest version';
+  okL.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:900;'+
+    'font:600 12px/1.2 Inter,system-ui,sans-serif;letter-spacing:.04em;color:rgba(230,226,245,.7);pointer-events:none;white-space:nowrap';
+  document.body.appendChild(okL);
+  let checked=false;
   const go=e=>{if(e){e.preventDefault();e.stopPropagation()}pill.textContent='Updating…';
     let q;try{q=new URLSearchParams(location.search)}catch(err){q=new URLSearchParams()}q.set('u',newer||String(Date.now()));
     location.replace(location.pathname+'?'+q.toString()+location.hash)};
   pill.addEventListener('pointerdown',go);pill.addEventListener('click',go);
   const calm=()=>mode==='title'||mode==='end'||mode==='pause'||mode==='g3pause';
-  const show=()=>{pill.hidden=!(newer&&calm()&&!document.getElementById('nbIntro'))};
+  const show=()=>{const ok=calm()&&!document.getElementById('nbIntro');pill.hidden=!(newer&&ok);okL.hidden=!(checked&&!newer&&ok)};
   async function check(){
     if(busy||document.hidden)return;busy=true;last=Date.now();
     try{const r=await fetch('index.html?u='+Date.now(),{cache:'no-store'});
-      if(r.ok){const m=(await r.text()).match(/eh-3\.js\?v=([0-9a-f]{8})/);if(m&&m[1]!==mine)newer=m[1]}}catch(e){}
+      if(r.ok){const m=(await r.text()).match(/eh-3\.js\?v=([0-9a-f]{8})/);if(m){checked=true;if(m[1]!==mine)newer=m[1]}}}catch(e){}
     busy=false;show()}
   setInterval(()=>{show();if(Date.now()-last>180000)check()},1000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-last>15000)check()});
-  setTimeout(check,8000);
+  setTimeout(check,2500);
 })();
 
 /* ---------- loop ---------- */
@@ -3101,5 +3108,5 @@ if(location.hostname==='127.0.0.1')window.EH18=()=>{const D=DR,h=D&&D.hole;retur
   hole:h?{t:+h.t.toFixed(1),started:!!h.started,done:!!h.done,dead:!!h.dead,vt:+h.v.currentTime.toFixed(2),snd:!!h.src,drift:h.src?+((h.P.ctx.currentTime-h.a0)-holePos(h)).toFixed(3):null,ctx:h.P.ctx?h.P.ctx.state:'',txt:h.cap.textContent,win:!!h.win,exit:!!h.exit}:null,wake:D&&D.v?+D.v.currentTime.toFixed(2):null,wakeEnded:!!(D&&D.v&&D.v.ended)}};
 
 requestAnimationFrame(frame);
-window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||''}:null,chars:CHARS,v:'83136c798a',mirror:{snap:mirSnap,open:mirOpen,feed:mirFeed,close:mirClose,failed:()=>MIR.failed,stat:()=>({on:MIR.on,ready:MIR.ready,drawn:MIR.drawn,got:MIR.got,applied:MIR.applied,lead:+(MIR.newest-MIR.lt).toFixed(3),q:MIR.q.length,err:MIR.err,why:MIR.lastErr||'',r:+MIR.r.toFixed(2),hold:MIR.lastMode})},mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t},boss:()=>{if(G)G.bossT=0},mfail:()=>{MIR.failed=true},noauto:()=>{if(G)G.autoPick=false},snd:()=>{try{return [Tone.Transport.state,!!Music.ready,Music.src,!!Music.asleep]}catch(e){return [String(e)]}},st:()=>G?{px:+G.p.x.toFixed(2),pz:+G.p.z.toFixed(2),hp:Math.round(G.p.hp),en:G.en.length,t:+G.t.toFixed(2),time:+G.time.toFixed(3),lvl:G.lvl,kills:G.kills,boss:!!G.boss,gm:G.gm.length,b:G.b.length,eb:G.eb.length,pk:G.pk.length,w:Object.keys(G.w).join(','),bt:G.btT>0,star:G.starT>0,nuke:!!G.nuke,sup:G.sup?G.sup.length:0,supC:G.supC||0,dead:!!G.dead,mode}:null,ens:()=>G?G.en.filter(e=>e._i).slice(0,4000).map(e=>[e._i,+e.x.toFixed(2),+e.z.toFixed(2),e.t,e.el?1:0,e.child?1:0,+(e.s||0).toFixed(2),+(e.hp/e.max).toFixed(2)]):[]}:{})};
+window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||''}:null,chars:CHARS,v:'1c66a1ba93',mirror:{snap:mirSnap,open:mirOpen,feed:mirFeed,close:mirClose,failed:()=>MIR.failed,stat:()=>({on:MIR.on,ready:MIR.ready,drawn:MIR.drawn,got:MIR.got,applied:MIR.applied,lead:+(MIR.newest-MIR.lt).toFixed(3),q:MIR.q.length,err:MIR.err,why:MIR.lastErr||'',r:+MIR.r.toFixed(2),hold:MIR.lastMode})},mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t},boss:()=>{if(G)G.bossT=0},mfail:()=>{MIR.failed=true},noauto:()=>{if(G)G.autoPick=false},snd:()=>{try{return [Tone.Transport.state,!!Music.ready,Music.src,!!Music.asleep]}catch(e){return [String(e)]}},st:()=>G?{px:+G.p.x.toFixed(2),pz:+G.p.z.toFixed(2),hp:Math.round(G.p.hp),en:G.en.length,t:+G.t.toFixed(2),time:+G.time.toFixed(3),lvl:G.lvl,kills:G.kills,boss:!!G.boss,gm:G.gm.length,b:G.b.length,eb:G.eb.length,pk:G.pk.length,w:Object.keys(G.w).join(','),bt:G.btT>0,star:G.starT>0,nuke:!!G.nuke,sup:G.sup?G.sup.length:0,supC:G.supC||0,dead:!!G.dead,mode}:null,ens:()=>G?G.en.filter(e=>e._i).slice(0,4000).map(e=>[e._i,+e.x.toFixed(2),+e.z.toFixed(2),e.t,e.el?1:0,e.child?1:0,+(e.s||0).toFixed(2),+(e.hp/e.max).toFixed(2)]):[]}:{})};
 })();
