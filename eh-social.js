@@ -1,7 +1,7 @@
 /* Event Horizon together: chat, watching, tournaments, dares.
    - One small chat for everybody who plays, and a list of who is playing right now.
    - 👀 Watch: see somebody's game live (a small picture about twice a second, sent only while somebody is watching).
-     The player sees chat as a faint feed in the bottom-left corner (like a streamer's overlay); watchers type over the picture and cheer with emoji.
+     Chat shows along the bottom-left for the player and for everybody watching (like a stream chat); watchers type over the game and cheer with emoji, and every watcher sees the cheers.
    - 🏁 Tournament: anybody starts one (longest alive, most kills, 3-minute sprint, highest level). Every run begun before the clock
      runs out counts, your best run is your score, the winner gets a 🏆 on the leaderboard.
    - ⚔️ Challenge: "beat my time" at one player or everyone, or chase somebody's time. Settled when a time is posted, or after 24 hours.
@@ -70,10 +70,11 @@
   .sc .link{background:none;border:0;color:var(--cold);font-size:13px;padding:2px;text-decoration:underline}
   #scView{background:rgba(5,4,10,.94)}
   #scView .card{max-height:calc(100dvh - 40px);overflow-y:auto;-webkit-overflow-scrolling:touch}
-  .scFeed{display:flex;flex-direction:column;gap:2px;pointer-events:none;font-size:12px;line-height:1.3;width:min(60vw,270px);align-items:flex-start}
-  .scFeed div{background:rgba(5,4,10,.45);color:#ece6f7;padding:2px 7px;border-radius:8px;max-width:100%;overflow-wrap:anywhere;opacity:.8;transition:opacity 1.2s;text-align:left}
+  .scFeed{display:flex;flex-direction:column;gap:3px;pointer-events:none;font-size:14px;line-height:1.3;width:min(72vw,330px);align-items:flex-start}
+  .scFeed div{background:rgba(5,4,10,.62);color:#fff;padding:3px 9px;border-radius:9px;max-width:100%;overflow-wrap:anywhere;opacity:.96;transition:opacity 1.2s;text-align:left;text-shadow:0 1px 2px #000;animation:scIn .25s ease-out}
+  @keyframes scIn{from{transform:translateX(-12px);opacity:0}}
   .scFeed div.old{opacity:0}
-  .scFeed b{color:#7fe3ff;font-weight:600}
+  .scFeed b{color:#7fe3ff;font-weight:700}
   #scFeed{position:fixed;left:calc(8px + env(safe-area-inset-left));bottom:calc(64px + env(safe-area-inset-bottom));z-index:55}
   #scFx{position:fixed;inset:0;z-index:76;pointer-events:none;overflow:hidden}
   #scFx span{position:absolute;bottom:16%;font-size:34px;animation:scUp 2.4s ease-out forwards;text-align:center}
@@ -86,9 +87,13 @@
   #scWatch .top button{border-radius:999px;border:1px solid var(--line);background:rgba(5,4,10,.6);color:var(--ink);padding:7px 13px;font-size:14px;white-space:nowrap}
   #scWatch .top span{flex:1;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #scWatch .note{z-index:4;position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:15px;text-align:center;padding:20px}
-  #scWatch .scFeed{position:absolute;left:8px;bottom:8px;z-index:5;font-size:13px}
-  #scWatch .emo{display:flex;justify-content:space-around;padding:2px 6px;background:rgba(5,4,10,.92)}
-  #scWatch .emo button{background:none;border:0;font-size:25px;padding:5px 6px}
+  #scWatch .scFeed{position:absolute;left:calc(8px + env(safe-area-inset-left));bottom:10px;z-index:5;font-size:15px}
+  #scWatch .emo{display:flex;gap:2px;padding:2px 6px;background:rgba(5,4,10,.92);overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;scroll-snap-type:x proximity;-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
+  #scWatch .emo::-webkit-scrollbar{display:none}
+  #scWatch .emo button{flex:0 0 auto;background:none;border:0;font-size:27px;padding:5px 7px;scroll-snap-align:start;line-height:1}
+  .scE{width:1.1em;height:1.1em;vertical-align:-.18em}
+  #scWatch img.scE,#scWatch.mir img.scE{position:static;display:inline-block;width:1.1em;height:1.1em;opacity:1}   /* not the watch-picture rule above */
+  .scFeed .em{font-size:19px;vertical-align:-2px}
   #scWatch.mir,#scWatch.mir .pic{background:transparent}
   #scWatch.mir img{display:none}
   #scWatch.mir .top{background:none;top:calc(36px + env(safe-area-inset-top));padding:0 10px;align-items:flex-start;text-shadow:0 1px 3px #000;pointer-events:none}
@@ -102,7 +107,7 @@
   body.ehWall #scWatch .emo,body.ehWall #scWatch form.bar,body.ehWall #scWatch [data-sc="back"],body.ehWall #scWNext,body.ehWall #scBtn{display:none!important}
   body.ehWall #scWatch .top span{margin-left:auto}
   #scWallSnd{position:fixed;left:10px;bottom:10px;z-index:90;font-size:20px;opacity:.75;text-shadow:0 1px 4px #000;pointer-events:none}
-  #scWatch.mir .emo,#scWatch.mir .bar{background:rgba(5,4,10,.5)}
+  #scWatch.mir .emo,#scWatch.mir .bar{background:rgba(5,4,10,.95)}
   #scWatch .bar{display:flex;gap:6px;padding:4px 8px calc(8px + env(safe-area-inset-bottom));background:rgba(5,4,10,.92)}
   #scWatch .bar button{border-radius:999px;padding:8px 14px;border:0;background:var(--disk);color:#1a0d00;font-weight:600;font-size:14px}
   [data-sc="open"] i{display:block;font-style:normal;color:var(--disk);font-size:12px;line-height:1.2}
@@ -114,15 +119,19 @@
   document.head.appendChild(css);
 
   /* ---- the feed: a few faint lines that fade out by themselves ---- */
-  function feedAdd(box, name, text) {
-    if (!box) return; const d = document.createElement('div'); d.innerHTML = (name ? `<b>${esc(name)}</b> ` : '') + esc(text); box.appendChild(d);
-    while (box.children.length > 4) box.firstChild.remove();
-    setTimeout(() => d.classList.add('old'), 8000); setTimeout(() => d.remove(), 9400);
+  /* cheers: the watchers' emoji bar scrolls sideways; 'turd' is a drawn picture, the rest are plain emoji (the server keeps the same list) */
+  const EMOS = ['🔥', '👏', '😂', '🤣', '😱', '🤯', '💀', '❤️', '🚀', '🐐', '💯', '🎉', '🙏', '🫡', '🥶', '🥵', '😭', '🫠', '🤡', '🥴', '🗿', '🐔', '🦍', '😈', '👹', '🤢', '🤮', '💩', 'turd', '💨', '🦨', '🧻', '🍆', '💦', '🍑', '🍌', '🌭', '🖕', '🪦', '⚰️'];
+  const TURD = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><radialGradient id="a" cx=".38" cy=".3" r=".8"><stop offset="0" stop-color="#9a6a3a"/><stop offset=".55" stop-color="#5e3a1a"/><stop offset="1" stop-color="#2e1a08"/></radialGradient></defs><ellipse cx="32" cy="58" rx="26" ry="4" fill="#000" opacity=".35"/><path d="M8 52c0-7 7-9 13-9h22c7 0 13 2 13 9 0 4-4 6-9 6H17c-5 0-9-2-9-6z" fill="url(#a)"/><path d="M14 43c0-6 6-8 11-8h15c6 0 10 2 10 8 0 3-4 5-8 5H21c-4 0-7-2-7-5z" fill="url(#a)"/><path d="M20 35c0-5 5-7 9-7h7c5 0 8 3 7 7-1 2-3 3-6 3H25c-3 0-5-1-5-3z" fill="url(#a)"/><path d="M28 28c-1-5 2-9 6-12 1 3 5 5 5 9 0 2-2 4-5 4h-3c-2 0-3 0-3-1z" fill="url(#a)"/><g fill="#c9925a" opacity=".55"><ellipse cx="20" cy="47" rx="6" ry="1.3"/><ellipse cx="24" cy="38" rx="5" ry="1.1"/><ellipse cx="30" cy="31" rx="3" ry=".9"/><circle cx="44" cy="53" r="1"/><circle cx="38" cy="45" r=".8"/></g><g fill="none" stroke="#9fbf3a" stroke-width="2" stroke-linecap="round" opacity=".8"><path d="M12 30c-3-4 3-6 0-10"/><path d="M52 28c-3-4 3-6 0-10"/><path d="M33 12c-3-3 2-5 0-8"/></g><g fill="#111"><ellipse cx="47" cy="17" rx="3" ry="2"/><ellipse cx="45" cy="15" rx="2" ry="1.2" fill="#cfe" opacity=".7"/><ellipse cx="49" cy="15" rx="2" ry="1.2" fill="#cfe" opacity=".7"/></g></svg>');
+  const emH = e => e === 'turd' ? `<img class="scE" src="${TURD}" alt="turd">` : esc(e);
+  function feedAdd(box, name, text, html) {
+    if (!box) return; const d = document.createElement('div'); d.innerHTML = (name ? `<b>${esc(name)}</b> ` : '') + (html || esc(text)); box.appendChild(d);
+    while (box.children.length > 6) box.firstChild.remove();
+    setTimeout(() => d.classList.add('old'), 15000); setTimeout(() => d.remove(), 16400);
   }
   const fx = document.createElement('div'); fx.id = 'scFx'; document.body.appendChild(fx);
   const feed = document.createElement('div'); feed.id = 'scFeed'; feed.className = 'scFeed'; document.body.appendChild(feed);
   function cheerFx(e, from) {
-    const s = document.createElement('span'); s.style.left = (12 + Math.random() * 70) + '%'; s.innerHTML = esc(e) + (from ? `<small>${esc(from)}</small>` : '');
+    const s = document.createElement('span'); s.style.left = (12 + Math.random() * 70) + '%'; s.innerHTML = emH(e) + (from ? `<small>${esc(from)}</small>` : '');
     fx.appendChild(s); setTimeout(() => s.remove(), 2500);
   }
 
@@ -238,7 +247,7 @@
     closeWatch();
     const v = document.createElement('div'); v.id = 'scWatch';
     v.innerHTML = `<div class="pic"><div class="top"><button data-sc="back">◀ Back</button><span id="scWTop">${esc(name)}</span><button data-sc="next" id="scWNext" hidden>Next ▶</button></div><img id="scWImg" alt=""><img id="scWImg2" alt=""><div class="note" id="scWNote">Getting the picture…</div><div class="scFeed" id="scWFeed"></div></div>
-      <div class="emo">${['🔥', '👏', '😱', '💀', '❤️', '😂', '🚀'].map(e => `<button data-sc="cheer" data-e="${e}">${e}</button>`).join('')}</div>
+      <div class="emo">${EMOS.map(e => `<button data-sc="cheer" data-e="${e}">${emH(e)}</button>`).join('')}</div>
       <form class="bar" data-sc="say"><input id="scWText" maxlength="140" autocomplete="off" enterkeyhint="send" placeholder="${myName() ? 'Say something' : 'Your name first'}"><button type="submit">Send</button></form>`;
     document.body.appendChild(v); W = { id, name, url: '' };
     /* Same game version on both phones: redraw the game here from its movements (sharp, 30 pictures a second or more, with
@@ -248,7 +257,7 @@
       let ok = false; try { ok = M.open(); } catch (e) {}
       if (ok) { W.mir = true; W.how = 'redraw'; v.classList.add('mir'); document.body.classList.add('ehWatch'); const sv = E('scView'); if (sv && !sv.hidden) { sv.hidden = true; W.list = true; } const me = W; setTimeout(() => { if (W === me && me.mir && !M.stat().ready) { mirOff(me); if (me.abort) me.abort(); } }, 7000); }
     }
-    call('/cheer', { to: id, e: '👀', name: myName() }).catch(() => {});
+    call('/cheer', { to: id, e: '👀', name: myName(), w: wid }).catch(() => {});
     loop(W); poll();
   }
   const mir = () => { try { return window.EHG && window.EHG.mirror; } catch (e) { return null; } };
@@ -280,6 +289,10 @@
     top.src = u;
   }
   function topLine(me, info) {
+    if (info && info.ch) for (const [n, em, fr, w] of info.ch) {           // cheers on this game: every watcher sees them, not only the player
+      if (n <= (me.chN || 0)) continue; me.chN = n; if (w === wid) continue;
+      if (em === '👀') feedAdd(E('scWFeed'), '', '👀 ' + (fr || 'Someone') + ' is watching'); else cheerFx(em, fr);
+    }
     if (info && info.name) me.last = `${tm(info.t || 0)} · LV ${info.lvl || 1} · ${Number(info.kills || 0).toLocaleString()} 💀`;
     if (info && info.name) E('scWTop').textContent = me.mir ? `👀 ${info.name}` + (info.watch > 1 ? ` · ${info.watch} watching` : '')
       : `${info.name} · ${tm(info.t || 0)} · LV ${info.lvl || 1} · ${Number(info.kills || 0).toLocaleString()} 💀` + (info.watch > 1 ? ` · 👀 ${info.watch}` : '');
@@ -352,7 +365,7 @@
       const j = await call('/live', Object.assign(me(), stats(), { wait: 1, wn: watched }));
       watched = j.watchers || 0; watchedP = j.wp === undefined ? watched : j.wp || 0; watchedS = j.ws || 0;
       for (const m of j.msgs || []) feedAdd(feed, m.name, m.text);
-      for (const c of j.cheers || []) { if (c.e === '👀') feedAdd(feed, '', '👀 ' + (c.from || 'Someone') + ' is watching'); else cheerFx(c.e, c.from); }
+      for (const c of j.cheers || []) { if (c.e === '👀') feedAdd(feed, '', '👀 ' + (c.from || 'Someone') + ' is watching'); else feedAdd(feed, c.from || 'Someone', '', `<span class="em">${emH(c.e)}</span>`); }   // in the chat corner, not flying over the game: the game's pickups are emoji too
       goals = j.goals || [];
       if (goals.length && !told.goal) { told.goal = 1; feedAdd(feed, '', `⚔️ Beat ${goals[0].owner}’s ${tm(goals[0].t)}`); }
       if (j.cup) {
@@ -443,7 +456,7 @@
     if (k === 'watch') openWatch(d.id, d.name);
     if (k === 'back') { closeWatch(); if (viewOpen()) draw(); }
     if (k === 'next' && W) { const l = liveNow.filter(p => !p.me), i = l.findIndex(p => p.id === W.id), n = l[(i + 1) % l.length]; if (n) openWatch(n.id, n.name); }
-    if (k === 'cheer' && W) { cheerFx(d.e, ''); call('/cheer', { to: W.id, e: d.e, name: myName() }).catch(() => {}); }
+    if (k === 'cheer' && W) { cheerFx(d.e, ''); call('/cheer', { to: W.id, e: d.e, name: myName(), w: wid }).catch(() => {}); }
     if (k === 'cupform') { ui.cupForm = !ui.cupForm; ui.dare = false; ui.note = ''; draw(); }
     if (k === 'kind') { ui.kind = d.k; draw(); }
     if (k === 'mins') { ui.mins = +d.m; draw(); }
