@@ -3,6 +3,11 @@
    to https://beelink.tailcc6b31.ts.net/eh-health (server: board/eh-health.py). Nothing else: no battery, no location.
    Shown on the admin dashboard (tailnet only). Loaded after eh-social.js. */
 (function () {
+  // computer players and automated browsers send nothing, so the dashboard shows real phones only:
+  // ?nohealth=1, localStorage eh-nohealth=1, or a driven browser (navigator.webdriver) unless a test sets EH_HEALTH_API
+  let off = /[?&]nohealth=1/.test(location.search) || navigator.webdriver && !window.EH_HEALTH_API;
+  try { off = off || localStorage.getItem('eh-nohealth') === '1'; } catch (e) {}
+  if (off) return;
   const API = window.EH_HEALTH_API || 'https://beelink.tailcc6b31.ts.net/eh-health/api/report';
   const G = () => window.EHG;
   let pid = ''; try { pid = localStorage.getItem('eh-pid') || ''; } catch (e) {}

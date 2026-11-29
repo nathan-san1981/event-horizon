@@ -74,6 +74,9 @@
   .scFeed div{background:rgba(5,4,10,.62);color:#fff;padding:3px 9px;border-radius:9px;max-width:100%;overflow-wrap:anywhere;opacity:.96;transition:opacity 1.2s;text-align:left;text-shadow:0 1px 2px #000;animation:scIn .25s ease-out}
   @keyframes scIn{from{transform:translateX(-12px);opacity:0}}
   .scFeed div.old{opacity:0}
+  .scFeed div.rx{order:-1;font-size:19px;letter-spacing:2px;animation:none}
+  .scFeed div.rx small{font-size:12px;color:#cfc6e6;letter-spacing:0;margin-left:4px}
+  #scWatch .emo.cool button{opacity:.35}
   .scFeed b{color:#7fe3ff;font-weight:700}
   #scFeed{position:fixed;left:calc(8px + env(safe-area-inset-left));bottom:calc(64px + env(safe-area-inset-bottom));z-index:55}
   #scFx{position:fixed;inset:0;z-index:76;pointer-events:none;overflow:hidden}
@@ -125,12 +128,26 @@
   const emH = e => e === 'turd' ? `<img class="scE" src="${TURD}" alt="turd">` : esc(e);
   function feedAdd(box, name, text, html) {
     if (!box) return; const d = document.createElement('div'); d.innerHTML = (name ? `<b>${esc(name)}</b> ` : '') + (html || esc(text)); box.appendChild(d);
-    while (box.children.length > 6) box.firstChild.remove();
+    for (let l = box.querySelectorAll(':scope>div:not(.rx)'); l.length > 5; l = box.querySelectorAll(':scope>div:not(.rx)')) l[0].remove();   // 5 chat lines + the one emoji line
     setTimeout(() => d.classList.add('old'), 15000); setTimeout(() => d.remove(), 16400);
+  }
+  /* All emoji on the player's screen share ONE line in the chat corner, so they never push chat off (tested 2026-11-29:
+     at 1 emoji a second as separate lines, chat lines lasted under 5 s and some were never seen). The line shows the
+     last 5, at most one new one every 0.8 s, and counts the rest; it fades 6 s after the last cheer. */
+  const RX = { el: null, list: [], n: 0, shownAt: 0, t: 0, hide: 0 };
+  function reactAdd(em) {
+    const now = Date.now(); RX.n++;
+    if (now - RX.shownAt >= 800) { RX.shownAt = now; RX.list.push(em); RX.list = RX.list.slice(-5); }
+    if (!RX.el || !RX.el.isConnected) { RX.el = document.createElement('div'); RX.el.className = 'rx'; feed.appendChild(RX.el); RX.n = 1; }
+    RX.el.classList.remove('old'); RX.el.innerHTML = RX.list.map(emH).join('') + (RX.n > RX.list.length ? `<small>×${RX.n}</small>` : '');
+    clearTimeout(RX.t); clearTimeout(RX.hide);
+    RX.t = setTimeout(() => RX.el && RX.el.classList.add('old'), 6000);
+    RX.hide = setTimeout(() => { if (RX.el) RX.el.remove(); RX.el = null; RX.list = []; RX.n = 0; }, 7300);
   }
   const fx = document.createElement('div'); fx.id = 'scFx'; document.body.appendChild(fx);
   const feed = document.createElement('div'); feed.id = 'scFeed'; feed.className = 'scFeed'; document.body.appendChild(feed);
   function cheerFx(e, from) {
+    if (fx.children.length >= 6) return;          // a flood of cheers: the extra ones are not drawn
     const s = document.createElement('span'); s.style.left = (12 + Math.random() * 70) + '%'; s.innerHTML = emH(e) + (from ? `<small>${esc(from)}</small>` : '');
     fx.appendChild(s); setTimeout(() => s.remove(), 2500);
   }
@@ -365,7 +382,7 @@
       const j = await call('/live', Object.assign(me(), stats(), { wait: 1, wn: watched }));
       watched = j.watchers || 0; watchedP = j.wp === undefined ? watched : j.wp || 0; watchedS = j.ws || 0;
       for (const m of j.msgs || []) feedAdd(feed, m.name, m.text);
-      for (const c of j.cheers || []) { if (c.e === '👀') feedAdd(feed, '', '👀 ' + (c.from || 'Someone') + ' is watching'); else feedAdd(feed, c.from || 'Someone', '', `<span class="em">${emH(c.e)}</span>`); }   // in the chat corner, not flying over the game: the game's pickups are emoji too
+      for (const c of j.cheers || []) { if (c.e === '👀') feedAdd(feed, '', '👀 ' + (c.from || 'Someone') + ' is watching'); else reactAdd(c.e); }   // one shared emoji line in the chat corner, never over the game (the game's pickups are emoji too)
       goals = j.goals || [];
       if (goals.length && !told.goal) { told.goal = 1; feedAdd(feed, '', `⚔️ Beat ${goals[0].owner}’s ${tm(goals[0].t)}`); }
       if (j.cup) {
@@ -456,7 +473,10 @@
     if (k === 'watch') openWatch(d.id, d.name);
     if (k === 'back') { closeWatch(); if (viewOpen()) draw(); }
     if (k === 'next' && W) { const l = liveNow.filter(p => !p.me), i = l.findIndex(p => p.id === W.id), n = l[(i + 1) % l.length]; if (n) openWatch(n.id, n.name); }
-    if (k === 'cheer' && W) { cheerFx(d.e, ''); call('/cheer', { to: W.id, e: d.e, name: myName(), w: wid }).catch(() => {}); }
+    if (k === 'cheer' && W) {                       // one cheer every 1.5 s per watcher (the bar dims while it waits)
+      const bar = a.parentNode; if (bar.classList.contains('cool')) return; bar.classList.add('cool'); setTimeout(() => bar.classList.remove('cool'), 1500);
+      cheerFx(d.e, ''); call('/cheer', { to: W.id, e: d.e, name: myName(), w: wid }).catch(() => {});
+    }
     if (k === 'cupform') { ui.cupForm = !ui.cupForm; ui.dare = false; ui.note = ''; draw(); }
     if (k === 'kind') { ui.kind = d.k; draw(); }
     if (k === 'mins') { ui.mins = +d.m; draw(); }
