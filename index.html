@@ -14,6 +14,55 @@
 <title>Event Horizon</title>
 
 <link rel="stylesheet" href="fonts.css">
+<style>
+/* v18 (2026-11-28): the Nate Bloom "Bloom" intro (from the Nate Bloom Box power-on screen) plays every time the game is opened,
+   never on "Play again". Pure CSS so it starts the moment the page appears; bloom.js adds the Petals sound and tap-to-skip. */
+#nbIntro{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 45%,#1b1730 0%,#0b0b10 65%);
+  font-family:Inter,system-ui,"Noto Sans",sans-serif;animation:nbOut 7s both;--acc:#c9b6ff;--sun:#f6ad55;--ink:#f2efe8}
+#nbIntro.skip{animation:nbSkip .45s both}
+#nbIntro .stack{display:grid;justify-items:center;gap:min(4.5vw,3vh)}
+#nbIntro .logo{width:min(46vw,30vh);height:min(46vw,30vh);overflow:visible}
+#nbIntro circle.r{fill:none;stroke:var(--acc);stroke-width:14;transform-origin:256px 256px;opacity:0;animation:nbRing 7s both}
+#nbIntro circle.c{fill:var(--sun);transform-origin:256px 256px;transform:scale(0);animation:nbDot 7s both}
+#nbIntro .glow{position:fixed;inset:0;background:radial-gradient(circle at 50% 42%,rgba(201,182,255,.35),transparent 45%);opacity:0;animation:nbGlow 7s both}
+#nbIntro .word{font-weight:600;font-size:min(10vw,6vh);letter-spacing:.02em;color:var(--ink);opacity:0;animation:nbFade 7s both}
+#nbIntro .word span{color:var(--acc)}
+#nbIntro .word.sub{font-size:min(4vw,2.4vh);font-weight:500;color:#a4a7ae;letter-spacing:.24em;text-transform:uppercase;margin-top:-1vh}
+#nbIntro .bar{width:min(50vw,32vh);height:3px;background:#26232f;border-radius:3px;overflow:hidden;opacity:0;animation:nbFade 7s both}
+#nbIntro .bar i{display:block;height:100%;width:100%;background:var(--acc);transform-origin:left;transform:scaleX(0);animation:nbBar 7s both}
+@keyframes nbDot{0%{transform:scale(0)}8%{transform:scale(1.15)}12%,100%{transform:scale(1)}}
+@keyframes nbRing{0%,6%{opacity:0;transform:scale(.3) rotate(-40deg)}30%,100%{opacity:1;transform:none}}
+@keyframes nbFade{0%,30%{opacity:0;transform:translateY(1vh)}42%,100%{opacity:1;transform:none}}
+@keyframes nbBar{0%,35%{transform:scaleX(0)}90%,100%{transform:scaleX(1)}}
+@keyframes nbGlow{0%,30%{opacity:0}33%{opacity:1}70%,100%{opacity:.25}}
+@keyframes nbOut{0%,93%{opacity:1;visibility:visible}100%{opacity:0;visibility:hidden}}
+@keyframes nbSkip{to{opacity:0;visibility:hidden}}
+/* waiting for the first tap (phones only allow sound after one): everything holds at the start, a dot pulses */
+#nbIntro.wait{animation:nbWaitOut 60s both}
+#nbIntro.wait *{animation-play-state:paused!important}
+#nbIntro .tap{position:fixed;left:0;right:0;top:50%;display:none;justify-items:center;gap:22px;transform:translateY(-50%);color:#a4a7ae;font-size:min(4.2vw,2.4vh);letter-spacing:.24em;text-transform:uppercase}
+#nbIntro.wait .tap{display:grid}
+#nbIntro.wait .tap b{width:min(10vw,6vh);height:min(10vw,6vh);border-radius:50%;background:var(--sun);animation:nbPulse 1.6s ease-in-out infinite!important;animation-play-state:running!important}
+@keyframes nbPulse{0%,100%{transform:scale(.8);opacity:.75}50%{transform:scale(1);opacity:1}}
+@keyframes nbWaitOut{0%,97%{opacity:1;visibility:visible}100%{opacity:0;visibility:hidden}}
+@media (prefers-reduced-motion:reduce){#nbIntro{animation-duration:2.5s}}
+</style>
+<div id="nbIntro" class="wait" aria-label="Nate Bloom presents">
+  <div class="tap"><b></b>Tap to start</div>
+  <div class="glow"></div>
+  <div class="stack">
+    <svg class="logo" viewBox="0 0 512 512" aria-hidden="true">
+      <circle class="r" cx="331" cy="256" r="92" style="animation-delay:.0s"/><circle class="r" cx="309" cy="309" r="92" style="animation-delay:.12s"/>
+      <circle class="r" cx="256" cy="331" r="92" style="animation-delay:.24s"/><circle class="r" cx="203" cy="309" r="92" style="animation-delay:.36s"/>
+      <circle class="r" cx="181" cy="256" r="92" style="animation-delay:.48s"/><circle class="r" cx="203" cy="203" r="92" style="animation-delay:.6s"/>
+      <circle class="r" cx="256" cy="181" r="92" style="animation-delay:.72s"/><circle class="r" cx="309" cy="203" r="92" style="animation-delay:.84s"/>
+      <circle class="c" cx="256" cy="256" r="48"/>
+    </svg>
+    <div class="word">Nate <span>Bloom</span></div>
+    <div class="word sub">presents</div>
+    <div class="bar"><i></i></div>
+  </div>
+</div>
 <script src="tone.js"></script>
 <script src="three.min.js"></script>
 <style>
@@ -158,8 +207,8 @@ button:focus-visible{outline:2px solid var(--cold);outline-offset:3px}
 </div>
 
 <script src="eh-1.js?v=518dd51a"></script>
-<script src="eh-2.js?v=e64dbf9d"></script>
-<script src="eh-3.js?v=23c16536"></script>
+<script src="eh-2.js?v=08caab7b"></script>
+<script src="eh-3.js?v=2bcb6155"></script>
 <script src="eh-home.js?v=3ac8e63f"></script>
 <script src="eh-board.js?v=c92e54dd"></script>
-<script src="eh-social.js?v=4ff71e60"></script>
+<script src="eh-social.js?v=26650887"></script>

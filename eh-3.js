@@ -1746,7 +1746,7 @@ function setupStart(){
     b.onclick=()=>{charI=i;try{localStorage.setItem('eh-char',c.id)}catch(e){}[...row.children].forEach((x,j)=>x.setAttribute('aria-pressed',j===i))};row.appendChild(b)});
   sb.parentNode.insertBefore(row,sb);
   const pc=$('resumeBtn').parentNode,tg=document.createElement('div');tg.className='toggles';
-  tg.innerHTML='<button class="ghost" id="mBtn">Music: on</button><button class="ghost" id="fxBtn">Sound effects: on</button><button class="ghost" id="nmBtn">Nightmare monsters: '+(nmOn()?'on':'off')+'</button>';pc.insertBefore(tg,$('resumeBtn'));
+  tg.innerHTML='<button class="ghost" id="mBtn">Music: on</button><button class="ghost" id="fxBtn">Sound effects: on</button><button class="ghost" id="nmBtn">Nightmare monsters: '+(nmOn()?'on':'off')+'</button><button class="ghost" id="smBtn">'+smLabel()+'</button>';pc.insertBefore(tg,$('resumeBtn'));
   const cr=document.createElement('p');cr.className='credit';cr.textContent='Violin and cello samples: tonejs-instruments (N. Brosowsky), CC-BY 3.0';pc.appendChild(cr);
   $('mBtn').onclick=()=>{Music.setOn(!Music.on);$('mBtn').textContent='Music: '+(Music.on?'on':'off')};
   $('fxBtn').onclick=()=>{const v=!(Music.sfxOn!==false);try{Music.setSfxOn&&Music.setSfxOn(v)}catch(e){}$('fxBtn').textContent='Sound effects: '+(v?'on':'off')};
@@ -2583,6 +2583,153 @@ supUpdate=function(dt){supUpdatePW(dt);if(!G)return;
 // a new run, or leaving the game: switch everything off
 function pwReset(){if(btBpm||pwFx.className)btEnd();starEnd();pwNuke.style.opacity='0';pwBurn.style.opacity='0';pwbf.innerHTML='';pwbf.dataset.h=''}
 ['startBtn','againBtn'].forEach(id=>{const b=document.getElementById(id);if(b)b.addEventListener('click',pwReset)});
+
+/* ---- v18 (2026-11-28): cooler phones, batch A of "Event Horizon: cooler phones, same chaos".
+   Nothing a player can see or hear changes. The only visible difference: a 120 Hz Android screen draws 60 times a second
+   (a "Smooth motion" switch in the pause menu turns full rate back on), and the title and game-over screens draw 30 times a second.
+   step 0: ?perf=1 (small readout) and ?bench=1 (5-minute self-playing battery test). Neither posts to the leaderboard.
+   step 1: the sound engine sleeps when nobody can hear it (paused, hidden, music and effects off). Music off stops the notes.
+   step 4: frame pacing.
+   step 6: only send the graphics chip what is drawn; skip hidden objects; sprites face the camera in the graphics chip. ---- */
+const PF=(()=>{let q;try{q=new URLSearchParams(location.search)}catch(e){q=new Map()}return {perf:q.get('perf')==='1',bench:q.get('bench')==='1',off:q.get('perfoff')||''}})();   // perfoff=abcp turns parts off, for measuring only
+if(PF.perf||PF.bench)window.EH_BOARD='http://127.0.0.1:1';   // test runs never reach the leaderboard (it shows "offline")
+
+/* ---------- step 1: rest the sound engine when nobody is listening ---------- */
+{
+  const M=Music,raw=()=>{try{return Tone.getContext().rawContext}catch(e){return null}};
+  M.asleep=false;
+  M.wants=function(){if(!this.ready||document.hidden)return false;if(mode==='g3pause'||mode==='pause')return false;return this.on!==false||this.sfxOn!==false};
+  M.rest=function(){if(!this.ready)return;const w=this.wants();
+    if(w&&this.asleep){this.asleep=false;const c=raw();try{if(c&&c.state!=='running')c.resume()}catch(e){}}   // 'suspended' and the iPhone's 'interrupted'
+    else if(!w&&!this.asleep){this.asleep=true;const c=raw();try{if(c&&c.state==='running')c.suspend()}catch(e){}}};
+  const ka=M.keepAlive;M.keepAlive=function(){if(this.asleep)return;return ka.apply(this,arguments)};   // the Android watchdog may not wake a sleeping engine
+  const pa=M.pause;M.pause=function(){pa.apply(this,arguments);this.rest()};
+  const re=M.resume;M.resume=function(){re.apply(this,arguments);this.rest()};
+  const so=M.setOn;M.setOn=function(v){so.apply(this,arguments);if(!this.ready)return;
+    if(!v){try{Tone.Transport.pause()}catch(e){}for(const k in this){const n=this[k];if(n&&typeof n.releaseAll==='function')try{n.releaseAll()}catch(e){}}}
+    this.rest()};
+  const sf=M.setSfxOn;M.setSfxOn=function(){sf.apply(this,arguments);this.rest()};
+  const fx=M.sfx;M.sfx=function(){if(this.asleep)return;return fx.apply(this,arguments)};   // nothing piles up to burst out on waking
+  const io=iosAudio;iosAudio=function(){if(M.asleep&&!M.wants())return;return io.apply(this,arguments)};
+  document.addEventListener('visibilitychange',()=>{try{M.rest()}catch(e){}});
+  addEventListener('pagehide',()=>{try{M.rest()}catch(e){}});
+}
+
+/* ---------- step 4: never draw faster than anyone can see ---------- */
+function smOn(){try{return localStorage.getItem('eh-smooth')==='on'}catch(e){return false}}
+function smLabel(){return 'Smooth motion (uses more battery): '+(smOn()?'on':'off')}
+document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.target.closest('#smBtn');if(!b)return;
+  const on=!smOn();try{localStorage.setItem('eh-smooth',on?'on':'off')}catch(e){}FPc.smooth=on;b.textContent=smLabel()});
+const FPc={iv:new Float32Array(48),ii:0,n:0,prev:0,hz:60,fast:false,smooth:smOn(),k:0,runs:0,work:0,restT:0,
+  // bench / readout counters
+  wsum:0,wmax:0,fsum:0,fmax:0,fn:0,lastRun:0,u:0,r:0};
+{
+  const inner=frame;
+  frame=function(now){
+    const c=FPc;
+    if(c.prev){const d=now-c.prev;if(d>2&&d<100){c.iv[c.ii]=d;c.ii=(c.ii+1)%48;c.n++;
+      if(c.n%24===0&&c.n>=48){const a=Array.from(c.iv).sort((x,y)=>x-y),med=(a[23]+a[24])/2;c.hz=1000/med;
+        if(!c.fast&&med<=10.2)c.fast=true;else if(c.fast&&med>=10.9)c.fast=false}}}   // 120/144 Hz yes; 90 Hz (11.1 ms) never
+    c.prev=now;
+    const menu=mode==='title'||mode==='end';
+    const div=PF.off.includes('p')?1:menu?Math.max(1,Math.round(c.hz/30)):(c.fast&&!c.smooth)?Math.max(2,Math.floor(c.hz/60+.15)):1;
+    if(++c.k<div){requestAnimationFrame(frame);return}
+    c.k=0;
+    if(now-c.restT>500){c.restT=now;try{Music.rest()}catch(e){}if(PF.perf||PF.bench)perfTick(now)}
+    if(PF.perf||PF.bench){const t0=performance.now();if(c.lastRun){const fi=now-c.lastRun;c.fsum+=fi;if(fi>c.fmax)c.fmax=fi}c.lastRun=now;
+      inner(now);const w=performance.now()-t0;c.wsum+=w;if(w>c.wmax)c.wmax=w;c.fn++;return}
+    inner(now);
+  };
+}
+
+/* ---------- step 6: stop preparing what is not drawn ---------- */
+const BBU={value:new THREE.Matrix3()},BBM=new THREE.Matrix4();let BBdirty=true,PF6=false;
+const BBVS=`vec4 mvPosition = vec4( transformed, 1.0 );
+#ifdef USE_INSTANCING
+{ vec4 c0 = instanceMatrix[0]; float cs = cos( c0.z ), sn = sin( c0.z ); vec2 q = vec2( transformed.x * c0.x, transformed.y * c0.y );
+  mvPosition = vec4( instanceMatrix[3].xyz + bbRot * vec3( q.x * cs - q.y * sn, q.x * sn + q.y * cs, transformed.z ), 1.0 ); }
+#endif
+mvPosition = modelViewMatrix * mvPosition;
+gl_Position = projectionMatrix * mvPosition;`;
+function bbShader(sh){sh.uniforms.bbRot=BBU;sh.vertexShader='uniform mat3 bbRot;\n'+sh.vertexShader.replace('#include <project_vertex>',BBVS)}
+function perf6(){
+  if(PF6||!R3||!R3.pool||!R3.pool.en)return;PF6=true;const P=R3.pool;
+  // a) upload only the part of each sprite list that is in use; a list with nothing in it is not drawn at all
+  const lim=(m,a)=>{if(!a||a.__lim)return;a.__lim=1;Object.defineProperty(a,'needsUpdate',{configurable:true,set(v){if(v!==true)return;const n=m.count;m.visible=n>0;
+    if(n>0){a.updateRange.offset=0;a.updateRange.count=Math.min(n,a.count)*a.itemSize;a.version++}}})};
+  const inst=[...P.en,...P.echo,P.shot,P.eb,P.ebCore,P.gem];
+  if(!PF.off.includes('a'))for(const m of inst){lim(m,m.instanceMatrix);lim(m,m.instanceColor)}
+  if(!PF.off.includes('a')){const g=P.bolts.geometry,a=g.attributes.position;Object.defineProperty(a,'needsUpdate',{configurable:true,set(v){if(v!==true)return;const n=g.drawRange.count;
+    if(n===Infinity){a.updateRange.count=-1;a.version++}else if(n>0){a.updateRange.offset=0;a.updateRange.count=Math.min(n*3,a.array.length);a.version++}}})}
+  // b) hidden objects (pooled rockets, flashes, pools, booms...) are not re-positioned every frame
+  const O3=THREE.Object3D.prototype.updateMatrixWorld;
+  const umw=(o,force)=>{if(o.matrixAutoUpdate)o.updateMatrix();
+    if(o.matrixWorldNeedsUpdate||force){if(o.parent===null)o.matrixWorld.copy(o.matrix);else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);o.matrixWorldNeedsUpdate=false;force=true}
+    const ch=o.children;for(let i=0;i<ch.length;i++){const c=ch[i];if(!c.visible){c.matrixWorldNeedsUpdate=true;continue}if(c.updateMatrixWorld!==O3)c.updateMatrixWorld(force);else umw(c,force)}};
+  if(!PF.off.includes('b'))R3.sc.updateMatrixWorld=function(force){umw(this,force)};
+  // c) sprites face the camera in the graphics chip: 6 numbers per sprite instead of a 16-number matrix worked out one by one
+  if(!PF.off.includes('c'))for(const m of [...P.en,...P.echo,P.eb,P.ebCore,P.gem]){m.userData.bbp=1;m.material.onBeforeCompile=bbShader;m.material.needsUpdate=true}
+}
+{
+  const r0=g3Render;g3Render=function(){perf6();BBdirty=true;const r=r0.apply(this,arguments);try{window.EH_onRender&&window.EH_onRender()}catch(e){}return r};   // frames are skipped on fast screens: tell the watch feature when a real picture is ready
+  const b0=bb;bb=function(m,i,x,y,z,sx,sy,spin,camQ){if(m.userData.bbp!==1)return b0(m,i,x,y,z,sx,sy,spin,camQ);
+    if(BBdirty){BBdirty=false;BBU.value.setFromMatrix4(BBM.makeRotationFromQuaternion(camQ))}
+    const a=m.instanceMatrix.array,o=i*16;a[o]=sx;a[o+1]=sy;a[o+2]=spin||0;a[o+12]=x;a[o+13]=y;a[o+14]=z};
+}
+
+/* ---------- step 0: ?perf=1 readout, ?bench=1 battery test ---------- */
+let perfEl=null,BEN=null;
+const batt={lv:null};
+try{if((PF.perf||PF.bench)&&navigator.getBattery)navigator.getBattery().then(b=>{batt.b=b;batt.lv=b.level;b.addEventListener('levelchange',()=>{batt.lv=b.level})}).catch(()=>{})}catch(e){}
+if(PF.perf||PF.bench){
+  const u0=g3Update;g3Update=function(){const t=performance.now();const r=u0.apply(this,arguments);FPc.u+=performance.now()-t;return r};
+  const r1=g3Render;g3Render=function(){const t=performance.now();const r=r1.apply(this,arguments);FPc.r+=performance.now()-t;return r};
+}
+const pfs={t:0,fn:0,u:0,r:0};
+function perfTick(now){
+  const c=FPc;
+  if(PF.perf){
+    if(!perfEl){perfEl=document.createElement('div');perfEl.style.cssText='position:fixed;left:6px;bottom:calc(6px + env(safe-area-inset-bottom));z-index:99;pointer-events:none;font:11px/1.3 ui-monospace,Menlo,monospace;color:#fff;background:rgba(0,0,0,.55);padding:3px 6px;border-radius:6px;white-space:nowrap';document.body.appendChild(perfEl)}
+    const dt=(now-pfs.t)/1000,n=c.fn-pfs.fn;
+    if(pfs.t&&dt>0){const fps=n/dt,u=n?(c.u-pfs.u)/n:0,r=n?(c.r-pfs.r)/n:0;
+      perfEl.textContent=`${fps.toFixed(0)} fps · logic ${u.toFixed(1)} · draw ${r.toFixed(1)} ms · ${G?G.en.length:0} monsters · ${Music.voices|0} sounds · ${c.hz.toFixed(0)} Hz${c.fast&&!c.smooth?' (60)':''}`+(batt.lv!=null?` · 🔋${Math.round(batt.lv*100)}%`:'')}
+    pfs.t=now;pfs.fn=c.fn;pfs.u=c.u;pfs.r=c.r}
+  if(PF.bench)benchTick(now)
+}
+function rng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+if(PF.bench){
+  Math.random=rng(20261128);   // the same run every time
+  const in0=input;input=function(){if(BEN&&BEN.go&&G&&mode==='g3'){const t=G.time;return {x:.75*Math.sin(t*.37),y:.75*Math.sin(t*.23+1)}}return in0.apply(this,arguments)};
+  const css=document.createElement('style');css.textContent='#benchCard{position:fixed;inset:0;z-index:98;display:flex;align-items:center;justify-content:center;background:rgba(5,4,10,.9);padding:16px}#benchCard .card{max-width:400px;text-align:left;font-size:15px;line-height:1.5}#benchCard h2{font-family:var(--display);margin:0 0 8px}#benchCard table{width:100%;border-collapse:collapse;margin:8px 0}#benchCard td{padding:3px 0;border-top:1px solid rgba(236,230,247,.1)}#benchCard td+td{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}#benchCard button{margin-top:10px}';
+  document.head.appendChild(css);
+  const card=(html)=>{let el=document.getElementById('benchCard');if(!el){el=document.createElement('div');el.id='benchCard';document.body.appendChild(el)}el.innerHTML='<div class="card">'+html+'</div>';return el};
+  let prev=null;try{prev=JSON.parse(localStorage.getItem('eh-bench')||'null')}catch(e){}
+  const start=()=>{
+    const el=card(`<h2>Battery test</h2><p>The game plays itself for 5 minutes, with sound. Nothing goes on the leaderboard.</p>
+      <p class="small">For a fair test: unplug the phone, same screen brightness each time, start with the phone cool, close other apps.</p>
+      ${prev?`<p class="small">Last result on this phone: ${prev.fps} frames/s, battery ${prev.drop}.</p>`:''}
+      <button class="go" id="benchGo">Start the 5-minute test</button>`);
+    el.querySelector('#benchGo').onclick=()=>{el.remove();BEN={go:true,b0:batt.lv,t0:0,peak:0};try{$('startBtn').click()}catch(e){}};
+  };
+  if(document.readyState==='loading')addEventListener('DOMContentLoaded',start);else setTimeout(start,0);
+  var benchTick=function(now){
+    if(!BEN||!BEN.go)return;
+    if(mode==='g3chest'){const b=document.getElementById('g3collect');if(b&&!b.hidden)b.click()}
+    if(!G||(mode!=='g3'&&mode!=='g3level'&&mode!=='g3chest'))return;
+    if(!BEN.t0){BEN.t0=now;G.god=true;G.autoPick=true;const c=FPc;c.wsum=c.wmax=c.fsum=c.fmax=c.fn=0;c.u=c.r=0;c.lastRun=0}
+    G.god=true;G.autoPick=true;BEN.peak=Math.max(BEN.peak,G.en.length);
+    if(G.t>=300&&mode==='g3'){BEN.go=false;mode='g3pause';joy.on=false;try{Music.rest()}catch(e){}
+      const c=FPc,el=(now-BEN.t0)/1000,fps=c.fn/el,drop=(BEN.b0!=null&&batt.lv!=null)?Math.round((BEN.b0-batt.lv)*100)+' points ('+Math.round(BEN.b0*100)+'% to '+Math.round(batt.lv*100)+'%)':'not reported by this browser';
+      const res={fps:fps.toFixed(1),drop,date:new Date().toLocaleString()};try{localStorage.setItem('eh-bench',JSON.stringify(res))}catch(e){}
+      const row=(a,b)=>`<tr><td>${a}</td><td>${b}</td></tr>`;
+      card(`<h2>Battery test done</h2><p class="small">Take a screenshot of this card.</p><table>
+        ${row('Frames per second',fps.toFixed(1))}${row('Average time between frames',(c.fsum/Math.max(1,c.fn-1)).toFixed(1)+' ms')}${row('Worst time between frames',c.fmax.toFixed(0)+' ms')}
+        ${row('Game work per frame',(c.wsum/Math.max(1,c.fn)).toFixed(1)+' ms')}${row('Logic / drawing',(c.u/Math.max(1,c.fn)).toFixed(1)+' / '+(c.r/Math.max(1,c.fn)).toFixed(1)+' ms')}
+        ${row('Battery used',drop)}${row('Most monsters at once',BEN.peak)}${row('Screen',c.hz.toFixed(0)+' Hz'+(c.fast&&!c.smooth?', drawn at 60':'')+', pixel ratio '+R3.r.getPixelRatio())}
+        ${row('Test length',(el/60).toFixed(1)+' min')}${row('Game version','v18 (cooler phones A)')}</table>
+        <button class="go" onclick="location.reload()">Run it again</button>`)}
+  };
+}
 
 /* ---------- loop ---------- */
 let last=performance.now();

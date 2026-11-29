@@ -94,6 +94,7 @@
   [data-sc="open"] i{display:block;font-style:normal;color:var(--disk);font-size:12px;line-height:1.2}
   [data-sc="open"] i:empty{display:none}
   .lb li[data-sc="row"]{cursor:pointer}
+  #start #lbBtn,#start #scBtn,#start #hsBtn{background:rgba(5,4,10,.62)}
   .lb .cup{color:var(--disk);font-size:13px;margin-left:5px}
   `;
   document.head.appendChild(css);
