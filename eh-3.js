@@ -2731,6 +2731,240 @@ if(PF.bench){
   };
 }
 
+/* ---- v19 (2026-11-28): watching by redraw (Nathan: "watch movements and recreate instantly ... at least 30 fps", "make sure it has music too").
+   The player's phone sends what is where about 10 times a second: numbers, not pictures. The watcher's phone runs this same
+   engine on those numbers, so it draws at full sharpness and frame rate, with the music and the sound effects.
+   The player's phone decides everything that matters (who is alive, where things are, what was picked). The watcher's copy
+   only keeps things moving between updates: it cannot spawn, kill, level up, end a run or reach the leaderboard.
+   Nothing here runs unless somebody is watching.
+   mirSnap()  on the player's phone: the state as a small packet (every time), plus the monster list (every other time).
+   mirOpen/mirFeed/mirClose  on the watcher's phone. mode is 'watch' while it runs. ---- */
+const MIRV=1;
+const MIR={on:false,allow:0,seq:0,ens:new WeakSet(),q:[],lt:0,newest:0,by:new Map(),inp:{x:0,y:0},stick:{x:0,y:0},lastMode:'g3',ready:false,err:0,failed:false,
+  r:1,ring:[],own:new Set(),keys:[],gen:0,save:null,drawn:0,got:0,applied:0,lastDraw:0,rest:0,ka:0,buf:.2,ch:-1,bossHp:0,skN:0,sub:{},
+  enc:new TextEncoder(),dec:new TextDecoder()};
+const MIR_SKIP=new Set(['en','b','gm','dn','wh','bolts','trail','ghosts','grid','near','F','S','eb','boss','p','camInit','hudT','banT','skDirty','dnF','god','autoPick','newBest','kaT','supH']);
+const mr2=v=>Math.round(v*100)/100;
+
+/* ---------- the player's phone: what is where ---------- */
+// plain numbers and words only: no pictures, no sounds, no 3D objects. A link to a monster crosses as that monster's number.
+function mirPlain(v,d,top){
+  if(v===null)return null;const t=typeof v;
+  if(t==='number')return v!==v||v===Infinity||v===-Infinity?0:Math.abs(v)<1e9?Math.round(v*1000)/1000:v;
+  if(t==='string'||t==='boolean')return v;
+  if(t!=='object'||d>6)return undefined;
+  if(Array.isArray(v)){const n=Math.min(v.length,260),o=new Array(n);
+    for(let i=0;i<n;i++){const e=v[i];if(top&&e&&typeof e==='object'&&!Array.isArray(e)&&!e._i)e._i=++MIR.seq;const x=mirPlain(e,d+1);o[i]=x===undefined?null:x}return o}
+  if(MIR.ens.has(v))return {$e:v._i};
+  if(v instanceof Set)return {$s:1};if(v instanceof Map)return {$m:1};
+  const pr=Object.getPrototypeOf(v);if(pr!==Object.prototype&&pr!==null)return undefined;
+  const o={};for(const k in v){if(k==='spr'||k==='mesh')continue;const x=mirPlain(v[k],d+1);if(x!==undefined)o[k]=x}return o}
+// a position near the player, in 3 bytes (sixteenths of a unit, out to 128 units; nothing further away is ever on screen)
+function mirPos(u8,o,dx,dz){const x=clamp(Math.round(dx*16),-2048,2047)+2048,z=clamp(Math.round(dz*16),-2048,2047)+2048;u8[o]=x>>4;u8[o+1]=(x&15)<<4|z>>8;u8[o+2]=z&255}
+function mirSnap(full){
+  if(!G||MIR.on)return null;
+  const p=G.p,en=G.en,ens=MIR.ens;
+  let inp={x:0,y:0};try{inp=input()}catch(e){}
+  const st={v:MIRV,tau:G.time,m:mode,ix:mr2(inp.x),iy:mr2(inp.y),p:{x:Math.round(p.x*1000)/1000,z:Math.round(p.z*1000)/1000,hp:mr2(p.hp),max:p.max}};
+  if(!full){const js=MIR.enc.encode(JSON.stringify(st)),buf=new ArrayBuffer(4+js.length);new DataView(buf).setUint32(0,js.length);new Uint8Array(buf).set(js,4);return buf}
+  for(const e of en){if(!e._i){e._i=++MIR.seq;ens.add(e)}}
+  const g={};for(const k in G){if(MIR_SKIP.has(k))continue;const x=mirPlain(G[k],0,true);if(x!==undefined)g[k]=x}
+  let boss=null;if(G.boss&&!G.boss.dead){const b=G.boss;boss={};for(const k in b){if(k==='mesh'||k==='trail'||k==='h')continue;const x=mirPlain(b[k],1);if(x!==undefined)boss[k]=x}}
+  st.ch=charI;st.g=g;st.boss=boss;
+  const js=MIR.enc.encode(JSON.stringify(st)),eb=G.eb,nb=Math.min(eb.length,250);
+  let n=0;for(const e of en)if(e.boss===undefined&&!e.dead)n++;n=Math.min(n,4000);
+  // the monsters: number (as a step from the one before), place, kind. The enemy shots: place, speed, time left.
+  const u8=new Uint8Array(4+js.length+5+n*10+nb*6),dv=new DataView(u8.buffer);dv.setUint32(0,js.length);u8.set(js,4);
+  let o=4+js.length,c=0,last=0;u8[o]=2;dv.setUint16(o+1,n);dv.setUint16(o+3,nb);o+=5;
+  for(const e of en){if(e.boss!==undefined||e.dead)continue;if(c++>=n)break;const id=e._i,d=id-last;last=id;
+    if(d>0&&d<128)u8[o++]=d;else if(d>0&&d<16384){u8[o++]=128|d>>8;u8[o++]=d&255}else{u8[o++]=0;u8[o++]=id>>>16&255;u8[o++]=id>>>8&255;u8[o++]=id&255}
+    mirPos(u8,o,e.x-p.x,e.z-p.z);o+=3;
+    const fl=(e.el?32:0)|(e.child?64:0)|(e.fuse>0?128:0),s=e.s||1;
+    if(e.t<31&&e.t>=0&&Math.abs(s-(e.el?1.7:1))<.02)u8[o++]=e.t|fl;else{u8[o++]=31|fl;u8[o++]=e.t&255;u8[o++]=clamp(Math.round(s*40),1,255)}}
+  for(let i=0;i<nb;i++){const b=eb[i];mirPos(u8,o,b.x-p.x,b.z-p.z);dv.setInt8(o+3,clamp(Math.round(b.vx*4),-127,127));dv.setInt8(o+4,clamp(Math.round(b.vz*4),-127,127));u8[o+5]=clamp(Math.round(b.life*25),0,255);o+=6}
+  return u8.buffer.slice(0,o)}
+
+/* ---------- the watcher's phone ---------- */
+function mirArt(ch){const c=CHARS[ch]||CHARS[0],art=TEX.art[c.art],P=R3.pool;for(const sp of [P.player,P.echoMe,...P.ghosts]){sp.material.map=art;sp.material.needsUpdate=true}MIR.ch=ch}
+function mirOpen(){
+  if(MIR.on)return true;
+  if(mode!=='title'&&mode!=='end')return false;                    // only from the menus, never over a run
+  try{iosAudio()}catch(e){}
+  try{if(!g3Init())return false}catch(e){return false}
+  const M=MIR,hid={};for(const id of ['start','end','hud','g3hud','g3boss','pause','level','skipBtn']){const el=$(id);if(el)hid[id]=el.hidden}
+  let was=false;try{was=!!Music.ready&&Tone.Transport.state==='started'}catch(e){}
+  M.save={mode,G,hid,gcv:gcv.hidden,ban:g3ban.hidden,music:was,src:Music.src};
+  try{Music.start();Music.resume()}catch(e){}
+  try{if(navigator.wakeLock&&!wake)navigator.wakeLock.request('screen').then(w=>{wake=w;w.addEventListener('release',()=>wake=null)}).catch(()=>{})}catch(e){}
+  if(G){for(const q of G.pk)R3.sc.remove(q.spr);if(G.boss)R3.sc.remove(G.boss.mesh)}
+  try{pwReset()}catch(e){}
+  G=newG();stats();G.god=true;mirArt(charI);R3.player=R3.pool.player;R3.player.visible=true;
+  {const P=R3.pool;P.pPos.fill(-999);P.pLife.fill(0)}
+  mode='watch';joy.on=false;gcv.hidden=false;gcv.style.filter='';
+  for(const id of ['start','end','hud','pause','level','skipBtn','g3boss'])if($(id))show(id,false);
+  show('g3hud',true);g3ban.hidden=true;g3Resize();G.camInit=false;
+  Object.assign(M,{on:true,q:[],lt:0,newest:0,by:new Map(),ready:false,err:0,failed:false,r:1,ring:[],own:new Set(),keys:[],drawn:0,got:0,applied:0,at:0,lastMode:'g3',bossHp:0,gap:33,slow:0,lastDraw:performance.now()});
+  last=performance.now();return true}
+function mirClose(){
+  const M=MIR;if(!M.on)return;M.on=false;
+  try{for(const q of G.pk)R3.sc.remove(q.spr);if(G.boss&&G.boss.mesh)R3.sc.remove(G.boss.mesh)}catch(e){}
+  try{pwReset()}catch(e){}
+  const s=M.save;M.save=null;M.q=[];M.by=new Map();
+  show('g3hud',false);show('g3boss',false);g3ban.hidden=s.ban;gcv.hidden=s.gcv;
+  G=s.G;mode=s.mode;for(const id in s.hid){const el=$(id);if(el)el.hidden=s.hid[id]}
+  try{if(!s.music)Music.pause();else if(s.src==='end'&&Music.setEnding)Music.setEnding(9)}catch(e){}
+  last=performance.now()}
+function mirFeed(buf){
+  const M=MIR;if(!M.on)return;
+  try{const dv=new DataView(buf),jl=dv.getUint32(0),st=JSON.parse(M.dec.decode(new Uint8Array(buf,4,jl)));
+    if(st.v!==MIRV){M.failed=true;return}
+    const rec={st,en:st.g&&buf.byteLength>=4+jl+5?new Uint8Array(buf,4+jl):null},now=performance.now();M.got++;
+    if(st.m==='g3'){if(M.lastMode!=='g3')M.ring.length=0;      // back from a pause or an upgrade screen
+      if(!M.ring.length||st.tau>M.ring[M.ring.length-1][0]){M.ring.push([st.tau,now]);if(M.ring.length>14)M.ring.shift()}
+      if(M.ring.length>=5){const a=M.ring[0],b=M.ring[M.ring.length-1];if(b[1]-a[1]>250)M.r+=(clamp((b[0]-a[0])/((b[1]-a[1])/1000),.1,1.5)-M.r)*.3}}
+    M.lastMode=st.m;if(st.tau>M.newest)M.newest=st.tau;
+    if(M.ready&&st.tau<=M.at+1e-9)return;                                           // not newer than what is already on screen
+    let i=M.q.length;while(i>0&&M.q[i-1].st.tau>st.tau)i--;M.q.splice(i,0,rec);       // in the order of the game's own clock
+    if(M.q.length>80)M.q.splice(0,M.q.length-80)}catch(e){M.err++}}
+function mirRevive(v,cur){
+  if(v===null||typeof v!=='object')return v;
+  if(Array.isArray(v))return v.map(x=>mirRevive(x));
+  if(v.$s)return cur instanceof Set?cur:new Set();if(v.$m)return cur instanceof Map?cur:new Map();
+  if(v.$e!==undefined)return MIR.by.get(v.$e)||null;
+  const o={};for(const k in v)o[k]=mirRevive(v[k],cur&&typeof cur==='object'?cur[k]:undefined);return o}
+// a list of things (mines, missiles, pickups...): keep the ones we already have, so they do not blink; add the new; drop the gone
+function mirMerge(k,cur,arr){
+  const by=new Map();for(const o of cur)if(o&&o._i)by.set(o._i,o);const out=[];
+  for(const t of arr){if(!t||typeof t!=='object'){out.push(t);continue}
+    let o=by.get(t._i);
+    if(o){by.delete(t._i);for(const f in t){const x=t[f];if(x&&typeof x==='object'){if(x.$s||x.$m)continue;o[f]=mirRevive(x,o[f])}else o[f]=x}}
+    else if(k==='pk'){MIR.allow++;try{dropPk(t.x,t.z,t.kind,t.n)}catch(e){}finally{MIR.allow--}
+      const q=G.pk[G.pk.length-1];if(!q||q._i)continue;G.pk.pop();o=q;o._i=t._i;o.t=t.t}
+    else o=mirRevive(t);
+    out.push(o)}
+  if(k==='pk')for(const o of by.values())if(o.spr)R3.sc.remove(o.spr);
+  return out}
+function mirSub(ti){if(MIR.sub[ti]!==undefined)return MIR.sub[ti];let b=0,bd=1e9;ET.forEach((T,i)=>{if(T.nm||T.dark)return;const d=Math.abs(T.r-ET[ti].r);if(d<bd){bd=d;b=i}});return MIR.sub[ti]=b}
+function mirEnemies(u8,st,first){
+  if(u8[0]!==2)return;
+  const M=MIR,n=u8[1]<<8|u8[2],nb=u8[3]<<8|u8[4],px=st.p.x,pz=st.p.z,gen=++M.gen,by=M.by,nmOk=nmOn()&&typeof HART!=='undefined';let o=5,id=0;
+  for(let i=0;i<n;i++){
+    const a=u8[o++];if(a===0){id=u8[o]<<16|u8[o+1]<<8|u8[o+2];o+=3}else if(a&128)id+=(a&127)<<8|u8[o++];else id+=a;
+    const xx=u8[o]<<4|u8[o+1]>>4,zz=(u8[o+1]&15)<<8|u8[o+2];o+=3;const x=px+(xx-2048)/16,z=pz+(zz-2048)/16,far=xx<=0||xx>=4095||zz<=0||zz>=4095;
+    const tf=u8[o++];let ti=tf&31,s=0;const el=!!(tf&32),child=!!(tf&64);if(ti===31){ti=u8[o++];s=u8[o++]/40}if(!s)s=el?1.7:1;
+    let e=by.get(id);
+    if(!e||e.dead){if(!ET[ti])continue;if(ET[ti].nm&&!nmOk)ti=mirSub(ti);
+      const L=G.en.length;M.allow++;try{spawnE(ti,x,z,child,el)}catch(er){}finally{M.allow--}
+      if(G.en.length<=L)continue;e=G.en[G.en.length-1];e._i=id;if(e.el&&!el){e.el=false;e.max/=7;e.hp=e.max}e.s=s;e.cx=e.cz=0;by.set(id,e)}
+    else if(!far||first){const ex=x-e.x,ez=z-e.z;if(first||ex*ex+ez*ez>64){e.x=x;e.z=z;e.cx=e.cz=0}else{e.cx=ex;e.cz=ez}}
+    e.gen=gen;if((tf&128)&&!e.fuse)e.fuse=.4}
+  // the ones the real game no longer has: they died there, so they die here (with the pop and the gem)
+  for(const e of G.en){if(e.boss!==undefined||e.dead||e.gen===gen)continue;
+    if(first)e.dead=true;else{M.allow++;try{killE(e)}catch(er){e.dead=true}finally{M.allow--}}
+    by.delete(e._i)}
+  if(by.size>G.en.length+600){by.clear();for(const e of G.en)if(e._i&&!e.dead)by.set(e._i,e)}
+  // the enemy shots, as the real game has them right now
+  const out=[];for(let i=0;i<nb;i++,o+=6){const xx=u8[o]<<4|u8[o+1]>>4,zz=(u8[o+1]&15)<<8|u8[o+2];out.push({x:px+(xx-2048)/16,z:pz+(zz-2048)/16,vx:(u8[o+3]<<24>>24)/4,vz:(u8[o+4]<<24>>24)/4,life:u8[o+5]/25})}
+  G.eb=out}
+function mirBoss(tb,first){
+  const M=MIR;let lb=G.boss&&!G.boss.dead?G.boss:null;
+  if(lb&&(!tb||tb._i!==lb._i)){
+    if(first){R3.sc.remove(lb.mesh);lb.dead=true;G.boss=null;show('g3boss',false)}else{M.allow++;try{killE(lb)}catch(e){}finally{M.allow--}}
+    lb=null}
+  if(tb&&!lb){let k=tb.boss|0;if(k===7&&!(nmOn()&&typeof HART!=='undefined'))k=6;
+    const bn=G.bossN,by=G.beyond,sl=G.slept;if(k===7){G.beyond=true;G.slept=0}else{G.beyond=false;G.bossN=k}
+    M.allow++;try{spawnBoss()}catch(e){}finally{M.allow--}
+    G.bossN=bn;G.beyond=by;G.slept=sl;lb=G.boss;if(lb){lb._i=tb._i;lb.x=tb.x;lb.z=tb.z;lb.cx=lb.cz=0;try{lb.mesh.position.set(tb.x,0,tb.z)}catch(e){}}}
+  if(tb&&lb){for(const f in tb){if(f==='x'||f==='z'||f==='boss'||f==='_i')continue;const x=tb[f];if(typeof x==='number'||typeof x==='boolean')lb[f]=x}
+    const ex=tb.x-lb.x,ez=tb.z-lb.z;if(first||ex*ex+ez*ez>144){lb.x=tb.x;lb.z=tb.z;lb.cx=lb.cz=0}else{lb.cx=ex;lb.cz=ez}
+    M.bossHp=tb.hp;M.by.set(lb._i,lb)}else M.bossHp=0}
+function mirApply(rec,first){
+  const M=MIR,st=rec.st,g=st.g,p=G.p;M.applied++;M.at=st.tau;
+  if(!g){G.time=st.tau;p.hp=st.p.hp;p.max=st.p.max;M.stick.x=st.ix;M.stick.y=st.iy;if(Math.hypot(st.p.x-p.x,st.p.z-p.z)>6){p.x=st.p.x;p.z=st.p.z}return}     // the light packet: just where the player is
+  if(st.ch!==M.ch)try{mirArt(st.ch)}catch(e){}
+  if(first){p.x=st.p.x;p.z=st.p.z;G.trail.length=0;G.camInit=false}
+  try{mirBoss(st.boss,first)}catch(e){M.err++}
+  if(rec.en)try{mirEnemies(rec.en,st,first)}catch(e){M.err++}
+  // one-time happenings the real phone decided: start them here too, so they look and sound right
+  try{
+    if(typeof btStart==='function'){const nv=g.btT||0,ov=G.btT||0;if(nv>0&&!(ov>0))btStart();else if(!(nv>0)&&ov>0){G.btT=0;btEnd()}}
+    if(typeof starStart==='function'){const nv=g.starT||0,ov=G.starT||0;if(nv>0&&!(ov>0))starStart();else if(!(nv>0)&&ov>0){G.starT=0;starEnd()}}
+    if(!first){
+      if(typeof nukeStart==='function'&&g.nuke&&!G.nuke&&g.nuke.t<.6)nukeStart();
+      if(typeof g.supC==='number'&&G.supC>g.supC&&g.sup&&g.sup.length){flashAt(p.x,2,p.z,32,0xffd0a0,.5);burst(p.x,2,p.z,0xffb15a,90,36);burst(p.x,2,p.z,0x7fe3ff,40,24);sfx('bigboom');sfx('rocket');banner('FULL BURST ×'+g.sup.length,'','gold',1.2)}
+      if((g.hurtT||0)>(G.hurtT||0)+.12)sfx('hurt');
+      if((g.sh||0)<(G.sh||0)){burst(p.x,2,p.z,0x7fe3ff,14,12);sfx('hit')}
+      if(g.lvl>G.lvl)sfx('levelup')}
+  }catch(e){}
+  for(const k of M.keys)if(!(k in g))G[k]=undefined;M.keys=Object.keys(g);
+  for(const k in g){if(k==='dead')continue;const v=g[k],cur=G[k];
+    if(Array.isArray(v)){const objs=v.length?!!(v[0]&&typeof v[0]==='object'&&!Array.isArray(v[0])):M.own.has(k);
+      if(objs){M.own.add(k);G[k]=mirMerge(k,Array.isArray(cur)?cur:[],v)}else G[k]=v}
+    else if(v&&typeof v==='object')G[k]=mirRevive(v,cur);
+    else G[k]=v}
+  G.time=st.tau;G.god=true;
+  p.hp=st.p.hp;p.max=st.p.max;if(Math.hypot(st.p.x-p.x,st.p.z-p.z)>6){p.x=st.p.x;p.z=st.p.z}
+  M.stick.x=st.ix;M.stick.y=st.iy;
+  if(g.dead&&!G.dead){M.allow++;try{g3Die()}catch(e){G.dead=true}finally{M.allow--}}else if(!g.dead&&G.dead){G.dead=false;R3.player.visible=true}
+  if(++M.skN%8===0||first)G.skDirty=true}
+// one step of the copy: the player walks toward where the real player is next known to be; everything else just keeps going
+function mirStep(d){
+  const M=MIR,p=G.p,nx=M.q[0];
+  if(nx&&nx.st.tau-M.lt>1e-4){const T=nx.st.tau-M.lt,sp=(G.spd||15)*(G.starT>0?1.35:1),mx=(nx.st.p.x-p.x)/T/sp,mz=(nx.st.p.z-p.z)/T/sp,c=Math.cos(G.roll||0),s=Math.sin(G.roll||0);
+    let x=mx*c+mz*s,y=-mx*s+mz*c;const m=Math.hypot(x,y);if(m>4){x*=4/m;y*=4/m}M.inp.x=x;M.inp.y=y}
+  else{M.inp.x=M.stick.x;M.inp.y=M.stick.y}
+  try{g3Update(d,d)}catch(e){M.err++;M.lastErr=String(e&&e.stack||e).slice(0,300);if(M.err>12)M.failed=true;return}
+  for(const k of M.own){const a=G[k];if(Array.isArray(a)){let j=0;for(let i=0;i<a.length;i++){const o=a[i];if(o&&o._i)a[j++]=o}a.length=j}}   // only the real game creates things
+  const kk=Math.min(1,d*9);
+  for(const e of G.en){if(e.hp<1)e.hp=1;if(e.cx||e.cz){e.x+=e.cx*kk;e.z+=e.cz*kk;e.cx-=e.cx*kk;e.cz-=e.cz*kk}}
+  if(G.boss&&M.bossHp)G.boss.hp=M.bossHp}
+function mirFrame(rdt){
+  const M=MIR;
+  if(!M.ready){const i=M.q.findIndex(x=>x.en);if(i<0)return;const s=M.q[i];M.q.splice(0,i+1);mirApply(s,true);M.lt=s.st.tau;M.ready=true}
+  let lead=M.newest-M.lt;
+  if(lead>1.5||lead<-2){let i=-1;for(let k=M.q.length-1;k>=0;k--)if(M.q[k].en){i=k;break}          // far apart (the page was in the background, a stall): take the newest state as it is
+    if(i>=0){const s=M.q[i];M.q.splice(0,i+1);mirApply(s,true);M.lt=s.st.tau;lead=M.newest-M.lt}}
+  let adv=rdt*clamp(M.r,.15,1.3)*(1+clamp((lead-M.buf)*.9,-.25,.35)),guard=0;
+  while(guard++<14){
+    const nx=M.q[0];
+    if(nx&&nx.st.tau<=M.lt+adv+1e-6){const d=nx.st.tau-M.lt;if(d>1e-6){mirStep(d);adv-=d}M.q.shift();mirApply(nx,false);M.lt=nx.st.tau;continue}
+    if(adv<=1e-6)break;
+    if(!nx&&(M.lastMode!=='g3'||M.lt-M.newest>.3)){adv=0;break}      // paused there, or no news: hold still instead of guessing
+    mirStep(adv);M.lt+=adv;adv=0}
+  if(M.failed)return;
+  g3Render();g3Overlay();g3Hud(rdt);M.drawn++;
+  try{Music.setGame&&Music.setGame(G.t)}catch(e){}}
+
+/* ---------- while watching, the copy cannot change anything that matters ---------- */
+{
+  const i0=input;input=function(){return MIR.on?MIR.inp:i0.apply(this,arguments)};
+  const sE=spawnE;spawnE=function(){if(MIR.on&&!MIR.allow)return;return sE.apply(this,arguments)};
+  const sB=spawnBoss;spawnBoss=function(){if(MIR.on&&!MIR.allow)return;return sB.apply(this,arguments)};
+  const kE=killE;killE=function(){if(MIR.on&&!MIR.allow)return;return kE.apply(this,arguments)};
+  const tD=takeDmg;takeDmg=function(){if(MIR.on)return;return tD.apply(this,arguments)};
+  const gD=g3Die;g3Die=function(){if(MIR.on&&!MIR.allow)return;return gD.apply(this,arguments)};
+  const gE=g3End;g3End=function(){if(MIR.on)return;return gE.apply(this,arguments)};
+  const gL=g3Level;g3Level=function(){if(MIR.on)return;return gL.apply(this,arguments)};
+  const gC=g3Chest;g3Chest=function(){if(MIR.on)return;return gC.apply(this,arguments)};
+  const dP=dropPk;dropPk=function(){if(MIR.on&&!MIR.allow)return;return dP.apply(this,arguments)};
+  const jk=jackpot;jackpot=function(){if(MIR.on)return;return jk.apply(this,arguments)};
+  const eS=eShoot;eShoot=function(){if(MIR.on)return;return eS.apply(this,arguments)};
+  const sF=supFire;supFire=function(){if(MIR.on)return;return sF.apply(this,arguments)};
+  const sG=supGive;supGive=function(){if(MIR.on)return 0;return sG.apply(this,arguments)};
+  const bS=bestSave;bestSave=function(){if(MIR.on)return false;return bS.apply(this,arguments)};
+  const inner=frame;
+  frame=function(now){
+    if(!MIR.on)return inner(now);
+    const M=MIR;
+    if(now-M.rest>500){M.rest=now;try{Music.rest()}catch(e){}}
+    if(now-M.ka>2000){M.ka=now;try{Music.keepAlive&&Music.keepAlive()}catch(e){}}
+    if(!FPc.smooth&&now-M.lastDraw<29){requestAnimationFrame(frame);return}      // 30 pictures a second, unless "Smooth motion" is on
+    {const gap=now-M.lastDraw;if(M.ready&&gap<1000){M.gap+=(gap-M.gap)*.05;M.slow=M.gap>95?M.slow+1:0;if(M.slow>70){M.failed=true;M.lastErr='too slow to redraw'}}}
+    const dt=clamp((now-M.lastDraw)/1000,0,.05);M.lastDraw=now;last=now;
+    try{mirFrame(dt)}catch(e){M.err++;M.lastErr=String(e&&e.stack||e).slice(0,300);if(M.err>12)M.failed=true}
+    requestAnimationFrame(frame)};
+}
+
 /* ---------- loop ---------- */
 let last=performance.now();
 function frame(now){
@@ -2747,5 +2981,5 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||''}:null,chars:CHARS,mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t}}:{})};
+window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||''}:null,chars:CHARS,v:'510e8d0237',mirror:{snap:mirSnap,open:mirOpen,feed:mirFeed,close:mirClose,failed:()=>MIR.failed,stat:()=>({on:MIR.on,ready:MIR.ready,drawn:MIR.drawn,got:MIR.got,applied:MIR.applied,lead:+(MIR.newest-MIR.lt).toFixed(3),q:MIR.q.length,err:MIR.err,why:MIR.lastErr||'',r:+MIR.r.toFixed(2),hold:MIR.lastMode})},mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t},boss:()=>{if(G)G.bossT=0},mfail:()=>{MIR.failed=true},noauto:()=>{if(G)G.autoPick=false},snd:()=>{try{return [Tone.Transport.state,!!Music.ready,Music.src,!!Music.asleep]}catch(e){return [String(e)]}},st:()=>G?{px:+G.p.x.toFixed(2),pz:+G.p.z.toFixed(2),hp:Math.round(G.p.hp),en:G.en.length,t:+G.t.toFixed(2),time:+G.time.toFixed(3),lvl:G.lvl,kills:G.kills,boss:!!G.boss,gm:G.gm.length,b:G.b.length,eb:G.eb.length,pk:G.pk.length,w:Object.keys(G.w).join(','),bt:G.btT>0,star:G.starT>0,nuke:!!G.nuke,sup:G.sup?G.sup.length:0,supC:G.supC||0,dead:!!G.dead,mode}:null,ens:()=>G?G.en.filter(e=>e._i).slice(0,4000).map(e=>[e._i,+e.x.toFixed(2),+e.z.toFixed(2),e.t,e.el?1:0,e.child?1:0,+(e.s||0).toFixed(2),+(e.hp/e.max).toFixed(2)]):[]}:{})};
 })();
