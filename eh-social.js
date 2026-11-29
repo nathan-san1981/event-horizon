@@ -81,12 +81,12 @@
   @keyframes scUp{0%{transform:translateY(0) scale(.6);opacity:0}15%{opacity:1;transform:translateY(-20px) scale(1.15)}100%{transform:translateY(-44vh) scale(1);opacity:0}}
   #scWatch{position:fixed;inset:0;z-index:74;background:#05040a;display:flex;flex-direction:column;color:var(--ink)}
   #scWatch .pic{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}
-  #scWatch img{height:100%;max-width:100%;object-fit:contain}
-  #scWatch .top{position:absolute;top:0;left:0;right:0;display:flex;gap:8px;align-items:center;padding:calc(8px + env(safe-area-inset-top)) 10px 14px;background:linear-gradient(rgba(5,4,10,.85),rgba(5,4,10,0));font-size:14px;z-index:2}
+  #scWatch img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0}
+  #scWatch .top{position:absolute;top:0;left:0;right:0;display:flex;gap:8px;align-items:center;padding:calc(8px + env(safe-area-inset-top)) 10px 14px;background:linear-gradient(rgba(5,4,10,.85),rgba(5,4,10,0));font-size:14px;z-index:6}
   #scWatch .top button{border-radius:999px;border:1px solid var(--line);background:rgba(5,4,10,.6);color:var(--ink);padding:7px 13px;font-size:14px;white-space:nowrap}
   #scWatch .top span{flex:1;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  #scWatch .note{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:15px;text-align:center;padding:20px}
-  #scWatch .scFeed{position:absolute;left:8px;bottom:8px;z-index:2;font-size:13px}
+  #scWatch .note{z-index:4;position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:15px;text-align:center;padding:20px}
+  #scWatch .scFeed{position:absolute;left:8px;bottom:8px;z-index:5;font-size:13px}
   #scWatch .emo{display:flex;justify-content:space-around;padding:2px 6px;background:rgba(5,4,10,.92)}
   #scWatch .emo button{background:none;border:0;font-size:25px;padding:5px 6px}
   #scWatch .bar{display:flex;gap:6px;padding:4px 8px calc(8px + env(safe-area-inset-bottom));background:rgba(5,4,10,.92)}
@@ -223,33 +223,79 @@
   function openWatch(id, name) {
     closeWatch();
     const v = document.createElement('div'); v.id = 'scWatch';
-    v.innerHTML = `<div class="pic"><div class="top"><button data-sc="back">◀ Back</button><span id="scWTop">${esc(name)}</span><button data-sc="next" id="scWNext" hidden>Next ▶</button></div><img id="scWImg" alt=""><div class="note" id="scWNote">Getting the picture…</div><div class="scFeed" id="scWFeed"></div></div>
+    v.innerHTML = `<div class="pic"><div class="top"><button data-sc="back">◀ Back</button><span id="scWTop">${esc(name)}</span><button data-sc="next" id="scWNext" hidden>Next ▶</button></div><img id="scWImg" alt=""><img id="scWImg2" alt=""><div class="note" id="scWNote">Getting the picture…</div><div class="scFeed" id="scWFeed"></div></div>
       <div class="emo">${['🔥', '👏', '😱', '💀', '❤️', '😂', '🚀'].map(e => `<button data-sc="cheer" data-e="${e}">${e}</button>`).join('')}</div>
       <form class="bar" data-sc="say"><input id="scWText" maxlength="140" autocomplete="off" enterkeyhint="send" placeholder="${myName() ? 'Say something' : 'Your name first'}"><button type="submit">Send</button></form>`;
     document.body.appendChild(v); W = { id, name, url: '' };
     call('/cheer', { to: id, e: '👀', name: myName() }).catch(() => {});
     loop(W); poll();
   }
-  function closeWatch() { if (W && W.url) URL.revokeObjectURL(W.url); W = null; const v = E('scWatch'); if (v) v.remove(); }
+  function closeWatch() { const w = W; W = null; if (w) { if (w.abort) w.abort(); if (w.url) URL.revokeObjectURL(w.url); } const v = E('scWatch'); if (v) v.remove(); }
+  /* The pictures are pushed on one connection as they arrive (smooth, about 10 a second). If that connection does not
+     deliver (an in-between box holding the data back, or an old browser), ask for one picture at a time instead. */
+  function showPic(me, blob) {
+    const a = E('scWImg'), b = E('scWImg2'); if (!a || !b || me.loading) return;       // still showing the last one: skip, never queue up and fall behind
+    const u = URL.createObjectURL(blob), top = me.front === a ? b : a, under = me.front; me.loading = true;
+    top.style.transition = 'none'; top.style.opacity = 0; top.style.zIndex = 2; if (under) under.style.zIndex = 1;
+    top.onload = () => {
+      void top.offsetWidth; top.style.transition = 'opacity 70ms linear'; top.style.opacity = 1;   // each picture melts into the next
+      const old = me.url; me.url = u; me.front = top; me.loading = false; me.shown = (me.shown || 0) + 1; E('scWNote').hidden = true;
+      if (old) setTimeout(() => URL.revokeObjectURL(old), 300);
+    };
+    top.onerror = () => { me.loading = false; URL.revokeObjectURL(u); };
+    top.src = u;
+  }
+  function topLine(me, info) {
+    if (info && info.name) E('scWTop').textContent = `${info.name} · ${tm(info.t || 0)} · LV ${info.lvl || 1} · ${Number(info.kills || 0).toLocaleString()} 💀` + (info.watch > 1 ? ` · 👀 ${info.watch}` : '');
+    const nx = E('scWNext'); if (nx) nx.hidden = liveNow.filter(p => !p.me && p.id !== me.id).length === 0;
+  }
+  function over(me) { const n = E('scWNote'); if (!n) return; n.hidden = false; n.textContent = me.name + '’s run is over.'; ['scWImg', 'scWImg2'].forEach(i => { if (E(i)) E(i).style.filter = 'brightness(.35)'; }); topLine(me, null); }
+  async function stream(me) {
+    const ctl = new AbortController(); me.abort = () => ctl.abort(); let lastData = Date.now(), frames = 0;
+    const guard = setInterval(() => { if (Date.now() - lastData > (frames ? 6000 : 3500)) ctl.abort(); }, 500);
+    try {
+      const r = await fetch(API + '/live/stream?id=' + encodeURIComponent(me.id) + '&w=' + wid, { cache: 'no-store', signal: ctl.signal });
+      if (r.status === 404 && (await r.json().catch(() => ({}))).error === 'gone') return 'over';
+      if (!r.ok || !r.body || !r.body.getReader) return 'fail';
+      const rd = r.body.getReader(), dec = new TextDecoder(); let buf = new Uint8Array(0);
+      for (;;) {
+        const { done, value } = await rd.read(); if (done) return frames ? 'again' : 'fail';
+        if (W !== me) { ctl.abort(); return 'closed'; }
+        lastData = Date.now(); const nb = new Uint8Array(buf.length + value.length); nb.set(buf); nb.set(value, buf.length); buf = nb;
+        while (buf.length >= 8) {
+          const jl = (buf[0] << 24 | buf[1] << 16 | buf[2] << 8 | buf[3]) >>> 0, bl = (buf[4] << 24 | buf[5] << 16 | buf[6] << 8 | buf[7]) >>> 0;
+          if (jl > 4096 || bl > 200000) { ctl.abort(); return 'fail'; }
+          if (buf.length < 8 + jl + bl) break;
+          let info = {}; try { info = JSON.parse(dec.decode(buf.subarray(8, 8 + jl))); } catch (e) {}
+          if (info.end) return 'over';
+          if (bl) { frames++; showPic(me, new Blob([buf.slice(8 + jl, 8 + jl + bl)], { type: 'image/jpeg' })); }
+          topLine(me, info); buf = buf.subarray(8 + jl + bl);
+        }
+      }
+    } catch (e) { return W !== me ? 'closed' : frames ? 'again' : 'fail'; }
+    finally { clearInterval(guard); me.abort = null; }
+  }
   async function loop(me) {
-    let miss = 0;
+    let how = Q.get('watch') === 'one' ? 'one' : 'stream'; me.how = how;
+    setTimeout(() => { if (W === me && !me.shown) { E('scWNote').hidden = false; E('scWNote').textContent = 'Waiting for ' + me.name + '’s picture…'; } }, 7000);
     while (W === me) {
+      if (how === 'stream') {
+        const r = await stream(me);
+        if (r === 'closed' || W !== me) return; if (r === 'over') return over(me);
+        if (r === 'fail') me.how = how = 'one'; else await sleep(250);
+        continue;
+      }
       try {
         const r = await fetch(API + '/live/frame?id=' + encodeURIComponent(me.id) + '&w=' + wid, { cache: 'no-store' });
         if (W !== me) return;
-        if (r.status === 404) { E('scWNote').hidden = false; E('scWNote').textContent = me.name + '’s run is over.'; E('scWImg').style.opacity = .35; break; }
+        if (r.status === 404) return over(me);
         let info = {};
-        if (r.status === 200) {
-          try { info = JSON.parse(r.headers.get('X-Live') || '{}'); } catch (e) {}
-          const u = URL.createObjectURL(await r.blob()), old = me.url, img = E('scWImg'); if (W !== me) { URL.revokeObjectURL(u); return; }
-          img.onload = () => { if (old) URL.revokeObjectURL(old); }; img.src = u; me.url = u; E('scWNote').hidden = true; miss = 0;
-        } else { info = await r.json().catch(() => ({})); if (++miss > 3) { E('scWNote').hidden = false; E('scWNote').textContent = 'Waiting for ' + me.name + '’s picture…'; } }
-        if (info.name) E('scWTop').textContent = `${info.name} · ${tm(info.t || 0)} · LV ${info.lvl || 1} · ${Number(info.kills || 0).toLocaleString()} 💀` + (info.watch > 1 ? ` · 👀 ${info.watch}` : '');
+        if (r.status === 200) { try { info = JSON.parse(r.headers.get('X-Live') || '{}'); } catch (e) {} showPic(me, await r.blob()); }
+        else info = await r.json().catch(() => ({}));
+        topLine(me, info);
       } catch (e) { await sleep(1200); }
-      const nx = E('scWNext'); if (nx) nx.hidden = liveNow.filter(p => !p.me && p.id !== me.id).length === 0;
-      await sleep(380);
+      await sleep(70);
     }
-    const nx = E('scWNext'); if (W === me && nx) nx.hidden = liveNow.filter(p => !p.me && p.id !== me.id).length === 0;
   }
 
   /* ---- while I play: tell the server every few seconds, show chat and cheers, send pictures only if somebody watches ---- */
@@ -263,7 +309,7 @@
   async function beat() {
     if (hbBusy) return; hbBusy = true; lastBeat = Date.now();
     try {
-      const j = await call('/live', Object.assign(me(), stats()));
+      const j = await call('/live', Object.assign(me(), stats(), watched ? {} : { wait: 1 }));
       watched = j.watchers || 0;
       for (const m of j.msgs || []) feedAdd(feed, m.name, m.text);
       for (const c of j.cheers || []) { if (c.e === '👀') feedAdd(feed, '', '👀 ' + (c.from || 'Someone') + ' is watching'); else cheerFx(c.e, c.from); }
@@ -286,16 +332,39 @@
     for (const g of goals) if (s.t > g.t && !passed[g.t]) { passed[g.t] = 1; feedAdd(feed, '', `⚔️ You passed ${g.owner}’s ${tm(g.t)}!`); }
     if (Date.now() - lastBeat >= (watched ? 2400 : 4900)) beat();
   }, 1000);
-  const cap = document.createElement('canvas'), cx2 = cap.getContext('2d'); let capBusy = false, lastCap = 0, hooked = false;
+  /* Pictures of my game for the people watching: about 10 a second, and only while somebody watches. The snapshot is one
+     quick copy on the graphics card; shrinking it, making the JPEG and sending it happen on a helper thread, so the game's
+     own frames are not held up. Phones without that helper thread send 4 a second from the page itself. If the game is
+     short of frames, or the uploads are slow, fewer pictures go out. */
+  const CAPW = "let oc,cx;onmessage=async e=>{const d=e.data;try{if(!oc||oc.width!==d.w||oc.height!==d.h){oc=new OffscreenCanvas(d.w,d.h);cx=oc.getContext('2d')}cx.drawImage(d.bmp,0,0,d.w,d.h);d.bmp.close();const b=await oc.convertToBlob({type:'image/jpeg',quality:d.q});const r=await fetch(d.url,{method:'POST',body:b,headers:{'Content-Type':'text/plain'}});const j=await r.json();postMessage({ok:true,watchers:j.watchers,bytes:b.size})}catch(err){postMessage({ok:false,err:String(err)})}}";
+  let worker = null, useWorker = typeof OffscreenCanvas !== 'undefined' && typeof createImageBitmap === 'function' && typeof Worker !== 'undefined' && Q.get('cap') !== 'page';
+  let inflight = 0, lastCap = 0, hooked = false, lastTick = 0, ft = 16, fails = 0; const cap = document.createElement('canvas'); let cx2 = null;
+  const capStat = window.EH_CAP = { sent: 0, bytes: 0, how: '' };
+  function sent(j) { inflight = Math.max(0, inflight - 1); if (j) { capStat.sent++; capStat.bytes += j.bytes || 0; if (j.watchers === 0) watched = 0; } }
+  function startWorker() {
+    try { worker = new Worker(URL.createObjectURL(new Blob([CAPW], { type: 'text/javascript' }))); } catch (e) { worker = null; useWorker = false; return; }
+    worker.onmessage = e => { if (e.data.ok) { fails = 0; sent(e.data); } else { sent(null); if (++fails >= 3) useWorker = false; } };
+    worker.onerror = () => { useWorker = false; inflight = 0; };
+  }
   function tick() {
-    if (!watched || capBusy || mode() !== 'g3') return; const now = performance.now(); if (now - lastCap < 450) return;
+    const now = performance.now(); if (lastTick) ft += (Math.min(100, now - lastTick) - ft) * .05; lastTick = now;   // how the game itself is doing
+    if (!watched || mode() !== 'g3') return;
+    if (inflight && now - lastCap > 4000) inflight = 0;
+    if (now - lastCap < (useWorker ? 95 : 240) * (ft > 26 ? 2.2 : 1) || inflight >= (useWorker ? 2 : 1)) return;
     const g = E('g'); if (!g || g.hidden || !g.width) return;
-    const k = 480 / Math.max(g.width, g.height), w = Math.round(g.width * k), h = Math.round(g.height * k); if (cap.width !== w || cap.height !== h) { cap.width = w; cap.height = h; }
-    lastCap = now; capBusy = true;
-    try { cx2.drawImage(g, 0, 0, w, h); } catch (e) { capBusy = false; return; }
+    const k = 432 / Math.max(g.width, g.height), w = Math.round(g.width * k), h = Math.round(g.height * k);
+    const url = API + '/live/frame?pid=' + pid + '&n=' + Date.now(); lastCap = now; inflight++;
+    if (useWorker && !worker) startWorker();
+    if (useWorker && worker) {
+      capStat.how = 'helper thread';
+      createImageBitmap(g, { resizeWidth: w, resizeHeight: h, resizeQuality: 'low' }).then(bmp => worker.postMessage({ bmp, w, h, url, q: .5 }, [bmp])).catch(() => { useWorker = false; sent(null); });
+      return;
+    }
+    capStat.how = 'page';
+    try { if (!cx2) cx2 = cap.getContext('2d'); if (cap.width !== w || cap.height !== h) { cap.width = w; cap.height = h; } cx2.drawImage(g, 0, 0, w, h); } catch (e) { sent(null); return; }
     cap.toBlob(b => {
-      if (!b) { capBusy = false; return; }
-      fetch(API + '/live/frame?pid=' + pid, { method: 'POST', body: b, headers: { 'Content-Type': 'text/plain' } }).then(r => r.json()).then(j => { if (j && j.watchers === 0) watched = 0; }).catch(() => {}).then(() => { capBusy = false; });
+      if (!b) return sent(null);
+      fetch(url, { method: 'POST', body: b, headers: { 'Content-Type': 'text/plain' } }).then(r => r.json()).then(j => sent(Object.assign({ bytes: b.size }, j))).catch(() => sent(null));
     }, 'image/jpeg', .5);
   }
   // the picture has to be taken right after the game draws a frame. The game can call window.EH_onRender() itself;
@@ -337,6 +406,6 @@
     b.onclick = () => { ls.set('eh-social', on() ? 'off' : 'on'); lab(); if (!on()) { feed.textContent = ''; wasPlaying = false; call('/live', { pid, end: true }).catch(() => {}); } }; lab(); tg.appendChild(b);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
-  window.EH_SOCIAL = true;
+  window.EH_SOCIAL = true; window.EH_WATCH = () => W ? { shown: W.shown || 0, how: W.how } : null;
   if (on()) setTimeout(poll, 1500);
 })();
