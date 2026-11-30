@@ -1703,15 +1703,7 @@ function g3Level0(){
     b.innerHTML=`<span class="glyph">${f.g}</span><span><em>${f.tag}</em><b>${f.n}</b><span>${f.d}</span><span class="pips">${f.pips}</span></span>`;
     b.onclick=()=>{applyOpt(o);G.pendLv--;if(G.pendLv>0){g3Level();return}show('level',false);mode='g3';last=performance.now()};box.appendChild(b)});
   show('level',true)}
-function g3Chest(n){
-  mode='g3chest';joy.on=false;sfx('chest');
-  const picks=[];for(let i=0;i<n;i++){const o=g3Options()[0];o.info=optInfo(o);picks.push(o);applyOpt(o)}
-  $('g3ct').textContent=n>=5?'Huge treasure!':n>=3?'Big treasure!':'Treasure!';
-  const sl=$('g3slots');sl.textContent='';const spans=picks.map(()=>{const s=document.createElement('span');sl.appendChild(s);return s});
-  $('g3got').textContent='';$('g3collect').hidden=true;show('g3chest',true);
-  const all=[...Object.values(WP).map(w=>w.g),...Object.values(PS).map(p=>p.g)];let k=0;const iv=setInterval(()=>{k++;
-    spans.forEach((s,i)=>{if(k<8+i*4)s.textContent=all[(Math.random()*all.length)|0];else if(!s.dataset.done){s.dataset.done=1;s.textContent=picks[i].info.g;sfx('gem')}});
-    if(k>=8+(n-1)*4){clearInterval(iv);$('g3got').innerHTML=picks.map(o=>{const f=o.info;return `${f.g} <b>${f.n}</b> ${o.kind==='evo'?'(evolved!)':f.tag}`}).join('<br>');$('g3collect').hidden=false;if(picks.some(o=>o.kind==='evo'))sfx('evolve')}},70)}
+function g3Chest(n){lootChest(n)}
 $('g3collect').onclick=()=>{show('g3chest',false);mode='g3';last=performance.now()};
 
 /* ---- bosses ---- */
@@ -1964,6 +1956,7 @@ function g3Overlay(){
   if(G.slowT>0){ctx.fillStyle=`rgba(120,80,255,${Math.min(.14,G.slowT*.05)})`;ctx.fillRect(0,0,W,H)}
   if(G.flash>0){ctx.fillStyle=`rgba(255,255,255,${Math.min(1,G.flash)})`;ctx.fillRect(0,0,W,H)}
   if(G.dead){ctx.fillStyle=`rgba(255,255,255,${clamp((G.deadT-1.2)/1,0,1)})`;ctx.fillRect(0,0,W,H)}
+  lootDraw(proj);
   if(joy.on){ctx.strokeStyle='rgba(236,230,247,.35)';ctx.lineWidth=2;ctx.beginPath();ctx.arc(joy.x0,joy.y0,56,0,TAU);ctx.stroke();
     const dx=joy.x-joy.x0,dy=joy.y-joy.y0,d=Math.hypot(dx,dy),k=d>56?56/d:1;ctx.fillStyle='rgba(236,230,247,.45)';ctx.beginPath();ctx.arc(joy.x0+dx*k,joy.y0+dy*k,22,0,TAU);ctx.fill()}}
 function g3Hud(dt){
@@ -2458,9 +2451,8 @@ const applyOptSup=applyOpt;
 applyOpt=function(o){if(o.kind==='sup'){supGive(1);return}return applyOptSup(o)};
 // treasure chests: each one also gives a super
 const g3ChestSup=g3Chest;
-g3Chest=function(n){g3ChestSup(n);const got=Math.random()<SUP.chest?supGive(1):0;let el=$('g3supgot');
-  if(!el){el=document.createElement('p');el.id='g3supgot';el.style.cssText='margin:0;font:600 15px var(--hud);color:#ffb15a';$('g3got').insertAdjacentElement('afterend',el)}
-  el.textContent=got?'🚀 +1 SUPER (you hold '+G.supC+')':''};
+g3Chest=function(n){g3ChestSup(n);const got=Math.random()<SUP.chest?supGive(1):0;
+  if(got)lootAdd({g:'🚀',n:'+1 SUPER',tag:'you hold '+G.supC})};   // 2026-11-30: no Collect card any more (g20-loot.js)
 function supDmg(){return SUP.dmg*(1+G.t/DIF.hpA+Math.pow(G.t/DIF.hpB,2))*PW()*(G.dmgMul||1)}
 function supFire(){
   if(!G||G.dead||mode!=='g3'||!(G.supC>0))return;
@@ -3561,6 +3553,158 @@ if(location.hostname==='127.0.0.1')window.EH_DUELT={aim:()=>{const D=G&&G.duel;i
     again.insertAdjacentElement('afterend',b)}
 }
 
+/* ---- g20-loot.js: treasure boxes open by themselves (2026-11-30) ----
+   Nathan: "when there's a loot or treasure box, just show it and don't make it where i have to hit collect. the only pause
+   should be during levelling up. show what i get from the boxes and all that for like a second underneath me".
+   g3Chest() no longer stops the game or shows the Collect card: the mode 'g3chest' is never entered now. assemble4.py points
+   the base g3Chest at lootChest(): the prizes are applied at once and listed under the player for a moment, drawn on the
+   overlay canvas by lootDraw(), which assemble4.py calls near the end of g3Overlay. The wrappers around g3Chest still work:
+   g8-super adds its "+1 SUPER" row with lootAdd(), g13 keeps watchers out, g16 tells watchers what was in the box. ---- */
+const LOOT={rows:[],head:'',t:0,dur:0,last:0,G:null,ms:null};
+const lootDur=n=>1.2+.2*(n-1);                                   // one prize: 1.2 s. Five from a boss box: 2 s
+function lootRow(o,f){const t=f.tag||'',evo=o.kind==='evo';
+  return {g:f.g||'',n:f.n||'',evo,tag:evo?'evolved!':/^LV /.test(t)?'level '+t.slice(3):t==='NEW!'?'new!':t.toLowerCase()}}
+function lootShow(head,rows){const L=LOOT,live=L.G===G&&L.rows.length>0&&L.t<L.dur;
+  L.rows=(live?L.rows.concat(rows):rows).slice(-6);L.head=head;L.G=G;L.ms=null;   // a second box while the first is still listed: one list, newest last
+  L.t=live?Math.min(L.t,.1):0;L.dur=lootDur(L.rows.length);L.last=performance.now()}
+function lootAdd(row){const L=LOOT;if(L.G!==G||!L.rows.length||L.t>=L.dur){lootShow('',[row]);return}
+  L.rows=L.rows.concat([row]).slice(-6);L.ms=null;L.dur=lootDur(L.rows.length)}
+function lootChest(n){
+  sfx('chest');const rows=[];
+  for(let i=0;i<n;i++){const o=g3Options()[0];if(!o)break;let f=null;try{f=optInfo(o)}catch(e){}   // read before applying: optInfo reads the current levels
+    applyOpt(o);if(f)rows.push(lootRow(o,f))}
+  if(rows.length)lootShow(n>=5?'HUGE TREASURE':n>=3?'BIG TREASURE':'TREASURE',rows)}
+function lootDraw(proj){
+  const L=LOOT;if(!L.rows.length)return;
+  if(L.G!==G||G.dead){L.rows=[];return}
+  const now=performance.now();L.t+=clamp((now-L.last)/1000,0,.1);L.last=now;   // counts drawn frames only: a level-up card does not eat the list
+  if(L.t>=L.dur){L.rows=[];return}
+  const F='Chakra Petch,monospace',f1='700 15px '+F,f2='600 13px '+F,lh=21,pad=12;
+  ctx.save();ctx.textAlign='left';ctx.textBaseline='middle';
+  if(!L.ms)L.ms=L.rows.map(r=>{ctx.font=f1;const a=r.g+' '+r.n,w1=ctx.measureText(a).width;ctx.font=f2;const b=r.tag?'  '+r.tag:'',w2=b?ctx.measureText(b).width:0;return [a,w1,b,w2]});
+  const ms=L.ms,p=G.p,pr=proj(p.x,0,p.z),hh=L.head?15:0,bw=Math.min(W-12,Math.max(96,...ms.map(m=>m[1]+m[3]))+pad*2),bh=hh+ms.length*lh+10;
+  const cx=clamp(pr[0],bw/2+6,W-bw/2-6),top=clamp(pr[1]+26+(1-clamp(L.t/.14,0,1))*6,8,H-bh-8),x0=cx-bw/2,r=10;
+  ctx.globalAlpha=clamp(Math.min(L.t/.1,(L.dur-L.t)/.25),0,1);
+  ctx.fillStyle='rgba(12,9,26,.66)';ctx.strokeStyle='rgba(255,210,74,.7)';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(x0+r,top);ctx.arcTo(x0+bw,top,x0+bw,top+bh,r);ctx.arcTo(x0+bw,top+bh,x0,top+bh,r);ctx.arcTo(x0,top+bh,x0,top,r);ctx.arcTo(x0,top,x0+bw,top,r);ctx.closePath();ctx.fill();ctx.stroke();
+  if(L.head){ctx.font='700 10px '+F;ctx.textAlign='center';ctx.fillStyle='#ffd24a';ctx.fillText(L.head,cx,top+11);ctx.textAlign='left'}
+  ms.forEach((m,i)=>{const y=top+hh+5+lh*(i+.5),x=cx-(m[1]+m[3])/2,gold=L.rows[i].evo;ctx.font=f1;ctx.fillStyle=gold?'#ffd24a':'#fff';ctx.fillText(m[0],x,y);
+    if(m[2]){ctx.font=f2;ctx.fillStyle=gold?'#ffd24a':'#ffcf8a';ctx.fillText(m[2],x+m[1],y)}});
+  ctx.restore()}
+
+/* ---- g17-bot.js (Job B, 2026-11-30): the four computer players, Nova, Comet, Halo and Orbit.
+   This file does NOTHING unless the page is served from this same computer (127.0.0.1 or localhost) AND its address carries
+   ?bot=<name>. So nobody can switch a computer player on from the public link: only the home computer that runs them can.
+   It ships inside the normal game because watching by redraw needs the same game version on both sides.
+   Fair play (Nathan's plan): the real game, the same dice. A computer player
+     - sees only what is on the screen (botSees: the same camera as the picture, though nothing is drawn),
+     - makes a new decision 5 times a second and acts on it after its reaction time (the only thing ever tuned),
+     - picks upgrades from the same three offers a person would get (it never rolls new ones),
+     - dies like anyone, skips the ending (no film ever loads), waits 10 seconds at the end card and starts again.
+   Nothing is drawn and no sound is made: the game steps from a timer (30 a second) so game time keeps up with real time.
+   Boss duels are switched off for them, the same switch a person has: a flat fight nobody can see is no use to a watcher. ---- */
+const BOTS={
+  nova: {n:'Nova', char:'astro',react:.20,fear:2.2,greed:.9,heart:1,  near:6, evoFirst:false,like:['gun','rocket','p:might','p:haste','lance','prism','boom','drone','flare']},
+  comet:{n:'Comet',char:'queen',react:.22,fear:3.0,greed:2.6,heart:1.2,near:9, evoFirst:false,like:['p:magnet','p:swift','p:reach']},
+  halo: {n:'Halo', char:'astro',react:.18,fear:4.6,greed:.8,heart:2.4,near:13,evoFirst:false,like:['p:vital','p:regen','field','moons','p:armor','frost','wave']},
+  orbit:{n:'Orbit',char:'queen',react:.20,fear:3.2,greed:1.1,heart:1.2,near:10,evoFirst:true, like:['fire','arc','hole','mine','tesla','meteor','frost','p:reach']}};
+const BOT=(()=>{let k='';try{if(/^(127\.0\.0\.1|localhost)$/.test(location.hostname))k=((/[?&]bot=(\w+)/.exec(location.search)||[])[1]||'').toLowerCase()}catch(e){}
+  const S=BOTS[k]||null;let hz=30;try{const h=+((/[?&]bothz=(\d+)/.exec(location.search)||[])[1]);if(h>=10&&h<=60)hz=h}catch(e){}
+  let show=false;try{show=/[?&]botshow=1/.test(location.search)}catch(e){}
+  return {on:!!S,k,S,hz,show,sm:0,q:[],out:{x:0,y:0},think:0,head:Math.random()*6.283,offers:null,inLv:false,lvAt:0,chAt:0,endAt:0,startAt:0,stuckAt:0,runs:[],picks:[],n:0,steps:0,t0:0,g0:0,rate:1,late:0,ms:0,err:''}})();
+// is this spot (measured from the player) on the screen? The camera of g3Render: above and behind, tilted, rolled late on.
+function botSees(dx,dz){
+  const port=innerWidth<innerHeight,Hh=port?50:42,Dz=port?20:16,tf=Math.tan((port?54:40)*Math.PI/360),asp=port?390/844:844/390;     // a phone's screen, whatever size the hidden window is
+  const Lc=Math.hypot(Hh,Dz+3),fy=-Hh/Lc,fz=-(Dz+3)/Lc,depth=-Hh*fy+(dz-Dz)*fz;if(depth<=1)return false;
+  let px=dx/(depth*tf),py=(Hh*fz+(dz-Dz)*fy)/(depth*tf);const r=G.roll||0;
+  if(r){const c=Math.cos(r),s=Math.sin(r),x=px*c+py*s,y=-px*s+py*c;px=x;py=y}
+  return Math.abs(px)<=asp*1.03&&Math.abs(py)<=1.03}
+/* ---------- the brain: 16 directions and "stay"; each is scored on where it leaves the player in the next second ---------- */
+const BOT_DIR=(()=>{const a=[[0,0]];for(let i=0;i<16;i++)a.push([Math.cos(i/16*6.283185),Math.sin(i/16*6.283185)]);return a})();
+function botThink(){
+  const S=BOT.S,p=G.p,spd=G.spd*(G.starT>0?1.35:1),hpF=clamp(p.hp/p.max,0,1),safe=G.god||G.inv>.6||G.starT>0;
+  const en=[];let cx=0,cz=0,cw=0,close=0,nearD=1e9;
+  const add=(e,r,sp,w)=>{const dx=e.x-p.x,dz=e.z-p.z;if(!botSees(dx,dz))return;const d=Math.hypot(dx,dz)||.01;en.push([dx,dz,d,r,sp,w]);cx+=dx;cz+=dz;cw++;if(d<9)close++;if(d-r<nearD)nearD=d-r};
+  for(const e of G.en){if(e.dead||e.boss!==undefined)continue;const T=ET[e.t];if(!T)continue;add(e,T.r*(e.s||1),T.sp*(e.el?1.15:1),(T.dmg/8)*(T.boom?1.6:1))}
+  if(G.boss&&!G.boss.dead){const B=BOSSES[G.boss.boss]||{r:6,sp:5,dmg:22};add(G.boss,B.r+1,B.sp,3)}
+  const sh=[];for(const b of G.eb){if(b.dead)continue;const dx=b.x-p.x,dz=b.z-p.z;if(botSees(dx,dz))sh.push([dx,dz,b.vx,b.vz])}
+  if(cw){cx/=cw;cz/=cw}
+  // loot on screen: gems, and what lies on the ground
+  const loot=[];for(const g of G.gm){if(g.dead||g.home)continue;const dx=g.x-p.x,dz=g.z-p.z;if(botSees(dx,dz))loot.push([dx,dz,Math.min(6,.6+(g.v||1)*.25)*S.greed])}
+  for(const q of G.pk){if(q.got)continue;const dx=q.x-p.x,dz=q.z-p.z;if(!botSees(dx,dz))continue;
+    loot.push([dx,dz,q.kind==='heal'?(2+40*(1-hpF)*(1-hpF))*S.heart:q.kind==='chest'?14*Math.max(1,S.greed*.7):q.kind==='magnet'?5*S.greed:6])}
+  // each style's own pull
+  let sx=0,sz=0;const cd=Math.hypot(cx,cz)||1;
+  if(BOT.k==='nova'){if(cw&&hpF>.45&&nearD>S.near){sx=cx/cd;sz=cz/cd}}                                  // into the thick of it, while healthy
+  else if(BOT.k==='halo'){if(cw){sx=-cx/cd;sz=-cz/cd}}                                                  // away from the crowd, early
+  else if(BOT.k==='comet'){BOT.head+=.07;sx=Math.cos(BOT.head);sz=Math.sin(BOT.head)}                   // wide loops (a full turn takes about 18 s)
+  else if(cw){const R=15,k=clamp((cd-R)/R,-1,1);sx=-cz/cd+cx/cd*k;sz=cx/cd+cz/cd*k;const m=Math.hypot(sx,sz)||1;sx/=m;sz/=m}   // orbit: a ring around the crowd
+  else{BOT.head+=.05;sx=Math.cos(BOT.head);sz=Math.sin(BOT.head)}
+  const fear=S.fear*(1+1.6*(1-hpF)),last=BOT.q.length?BOT.q[BOT.q.length-1]:BOT.out;let best=0,bs=-1e9;
+  for(let i=0;i<BOT_DIR.length;i++){const ux=BOT_DIR[i][0],uz=BOT_DIR[i][1];let sc=0;
+    if(!safe){for(const tau of [.3,.65,1.05]){const fx=ux*spd*tau,fz=uz*spd*tau,wt=tau<.4?1.3:tau<.8?1:.6;
+        for(const e of en){const st=Math.min(e[4]*tau,Math.max(0,e[2]-e[3])),ex=e[0]-e[0]/e[2]*st,ez=e[1]-e[1]/e[2]*st,m=Math.hypot(fx-ex,fz-ez)-e[3]-1.3;
+          sc-=wt*e[5]*(m<=0?9:Math.exp(-m/fear))}
+        for(const b of sh){const m=Math.hypot(fx-(b[0]+b[2]*tau),fz-(b[1]+b[3]*tau));if(m<2.4)sc-=wt*7*(1-m/2.4)}}}
+    if(i){for(const g of loot){const d=Math.hypot(g[0],g[1])||.01,co=(g[0]*ux+g[1]*uz)/d;if(co>0)sc+=g[2]*co*co*6/(5+d)}
+      sc+=(ux*sx+uz*sz)*(BOT.k==='nova'?1.6:BOT.k==='halo'?1.2+2*(1-hpF):BOT.k==='comet'?1.5:2.1);
+      sc+=(ux*last.wx+uz*last.wz||0)*.35}                                                                // a little momentum, so it does not twitch
+    else if(loot.length||cw)sc-=.4;                                                                     // standing still is rarely the best idea
+    if(sc>bs){bs=sc;best=i}}
+  const wx=BOT_DIR[best][0],wz=BOT_DIR[best][1],c=Math.cos(G.roll||0),s=Math.sin(G.roll||0);
+  BOT.q.push({at:G.time+S.react+Math.random()*.05,x:wx*c+wz*s,y:-wx*s+wz*c,wx,wz});if(BOT.q.length>12)BOT.q.shift();
+  // the SUPER, when it is surrounded or badly hurt
+  try{if((G.supC||0)>0&&!G.dead&&(close>=16||(hpF<.35&&close>=5)))supFire()}catch(e){}}
+// upgrades: its own taste among the offers already on the screen
+function botPick(o){
+  const S=BOT.S,sc=o.map(q=>{if(q.kind==='evo')return S.evoFirst?200:95;if(q.kind==='heal')return 1;if(q.kind==='sup')return BOT.k==='halo'?70:45;
+    const pas=q.kind==='p',lv=pas?(G.ps[q.k]||0):L(q.k),i=S.like.indexOf((pas?'p:':'')+q.k);
+    if(i>=0&&q.kind!=='oc'&&!(pas&&lv>=5))return 150-8*i+lv;
+    if(BOT.k==='comet')return q.kind==='oc'?20:lv>0?60+6*lv:30;                                         // after its three favourites: whatever is closest to levelling up
+    return q.kind==='oc'?(i>=0?58:22):q.kind==='w'?(lv>0?50+4*lv:34):(lv>0?(lv<5?40+lv:24):28)});
+  let b=0;for(let i=1;i<sc.length;i++)if(sc[i]>sc[b])b=i;return b}
+/* ---------- hooks: only in bot mode ---------- */
+if(BOT.on){
+  // its name, and its player key when the home service passes one in the address (the key is made on the home computer from a
+  // secret that is not in these files; without it the leaderboard server treats this page as a stranger and refuses the name)
+  try{const m=/[?&]botpid=(bot[0-9a-f]{28})(?:&|$)/.exec(location.search);if(m)localStorage.setItem('eh-pid',m[1]);localStorage.setItem('eh-name',BOT.S.n);localStorage.setItem('eh-nohealth','1')}catch(e){}
+  try{DU.on=false}catch(e){}                                                                            // boss duels off (the title-screen switch)
+  try{const i=CHARS.findIndex(c=>c.id===BOT.S.char);if(i>=0)charI=i}catch(e){}
+  // nothing is drawn, nothing is heard
+  g3Render=function(){try{window.EH_onRender&&window.EH_onRender()}catch(e){}};g3Overlay=function(){};draw=function(){};sfx=function(){};iosAudio=function(){};
+  g3Intro=function(){return false};
+  /* A hidden browser still paints the page for every animation frame the game asks for, and for every change to the score
+     line; four of those would eat several processor cores. So: no animation frames (our timer steps the game), no score line,
+     and the page itself is not laid out at all. (?botshow=1 keeps the page and its score line, to look at one by hand.) */
+  window.requestAnimationFrame=function(){return 0};
+  if(!BOT.show){g3Hud=function(){};try{const st=document.createElement('style');st.textContent='html{display:none!important}';document.head.appendChild(st)}catch(e){}}                                                                      // no opening film either: the run starts 3 seconds after Start
+  try{for(const k of Object.keys(Music))if(typeof Music[k]==='function')Music[k]=function(){}}catch(e){}
+  const in0=input;input=function(){if(mode!=='g3'||!G||G.dead)return in0.apply(this,arguments);while(BOT.q.length&&BOT.q[0].at<=G.time)BOT.out=BOT.q.shift();return {x:BOT.out.x,y:BOT.out.y}};
+  // remember the offers of a level-up (g3Options is only ever called by the game itself)
+  const gO=g3Options;g3Options=function(){const o=gO.apply(this,arguments);if(BOT.inLv)BOT.offers=o;return o};
+  const gL=g3Level;g3Level=function(){BOT.inLv=true;BOT.offers=null;try{return gL.apply(this,arguments)}finally{BOT.inLv=false;BOT.lvAt=0}};
+  // the end: no trip inside, no dream, no film. Straight to the end card, like a person tapping through.
+  const sI=startInside;startInside=function(){S.dream=false;S.dreamNext=false;BOT.runs.push({t:+S.t.toFixed(1),lvl:S.lvl,kills:S.kills,won:!!S.won,at:Date.now(),w:G?Object.assign({},G.w):null,ps:G?Object.assign({},G.ps):null});if(BOT.runs.length>80)BOT.runs.shift();finish()};
+  // the game steps from our own timer: frames asked for by the game itself are ignored
+  const inner=frame;let drive=false,clock=0;frame=function(now){if(drive)return inner(now)};
+  const STEP=1000/BOT.hz,vis=id=>{let e=$(id);if(!e)return false;for(;e&&e!==document.documentElement;e=e.parentElement)if(e.hidden)return false;return true};
+  const life=real=>{
+    if(mode==='title'){if(!BOT.startAt)BOT.startAt=real+2500;else if(real>=BOT.startAt){BOT.startAt=0;$('startBtn').click()}return}
+    if(mode==='g3'){if(G&&!G.dead&&G.time>=BOT.think){BOT.think=G.time+.2;const t0=performance.now();botThink();BOT.ms+=(performance.now()-t0-BOT.ms)*.05}return}
+    if(mode==='g3level'){if(!BOT.lvAt){BOT.lvAt=real+1200+Math.random()*800;return}
+      if(real>=BOT.lvAt&&BOT.offers&&BOT.offers.length){const o=BOT.offers,i=botPick(o),b=$('pick'+i);BOT.picks.push((o[i].kind==='p'?'p:':o[i].kind==='w'?'':o[i].kind+':')+(o[i].k||''));if(BOT.picks.length>60)BOT.picks.shift();BOT.lvAt=0;if(b)b.click()}return}
+    if(mode==='g3chest'){if(vis('g3collect')){if(!BOT.chAt)BOT.chAt=real+900;else if(real>=BOT.chAt){BOT.chAt=0;$('g3collect').click()}}return}
+    if(mode==='g3pause'){if(!BOT.stuckAt)BOT.stuckAt=real+1500;else if(real>=BOT.stuckAt){BOT.stuckAt=0;togglePause()}return}
+    if(mode==='end'){if(!BOT.endAt){BOT.endAt=real+10000;BOT.q.length=0;BOT.out={x:0,y:0};BOT.think=0;return}
+      if(real>=BOT.endAt){BOT.endAt=0;BOT.n++;if(vis('ehUpd')||real>7.2e6){location.reload();return}/* a new version is out, or this page has been open two hours: start clean */$('againBtn').click()}return}
+    if(mode==='inside'||mode==='dream'||mode==='flight'){try{endInside()}catch(e){}}};
+  setInterval(()=>{const real=performance.now();if(!clock||real-clock>600){if(clock)BOT.late++;clock=real-STEP}
+    let n=0;while(clock+STEP<=real&&n<4){clock+=STEP;n++;BOT.steps++;drive=true;const s0=performance.now();try{inner(clock)}catch(e){BOT.err=String(e&&e.stack||e).slice(0,300)}finally{drive=false}BOT.sm+=(performance.now()-s0-BOT.sm)*.02}
+    try{life(real)}catch(e){BOT.err=String(e&&e.stack||e).slice(0,300)}
+    if(G&&mode==='g3'){if(!BOT.t0||real-BOT.t0>10000){if(BOT.t0)BOT.rate=(G.time-BOT.g0)/((real-BOT.t0)/1000);BOT.t0=real;BOT.g0=G.time}}else BOT.t0=0},Math.max(8,STEP/2));
+  window.EH_BOT=()=>({on:true,name:BOT.S.n,k:BOT.k,hz:BOT.hz,mode,t:G?+G.t.toFixed(1):0,time:G?+G.time.toFixed(2):0,lvl:G?G.lvl:0,kills:G?G.kills:0,hp:G?Math.round(G.p.hp):0,en:G?G.en.length:0,
+    max:G?G.p.max:0,auto:G?!!G.autoPick:false,rate:+BOT.rate.toFixed(3),late:BOT.late,steps:BOT.steps,thinkMs:+BOT.ms.toFixed(2),stepMs:+BOT.sm.toFixed(2),starts:BOT.n,runs:BOT.runs.slice(-60),picks:BOT.picks.slice(-40),w:G?Object.assign({},G.w):null,ps:G?Object.assign({},G.ps):null,err:BOT.err})}
+
 /* ---------- loop ---------- */
 let last=performance.now();
 function frame(now){
@@ -3685,5 +3829,5 @@ if(location.hostname==='127.0.0.1')window.EH18=()=>{const D=DR,h=D&&D.hole;retur
   hole:h?{ch:h.ci==null?'':D.pre.ch[h.ci].id,t:+h.t.toFixed(1),started:!!h.started,done:!!h.done,dead:!!h.dead,vt:+h.v.currentTime.toFixed(2),snd:!!h.src,drift:h.src?+((h.P.ctx.currentTime-h.a0)-holePos(h)).toFixed(3):null,ctx:h.P.ctx?h.P.ctx.state:'',txt:h.cap.textContent,win:!!h.win,exit:!!h.exit}:null,wake:D&&D.v?+D.v.currentTime.toFixed(2):null,wakeEnded:!!(D&&D.v&&D.v.ended)}};
 
 requestAnimationFrame(frame);
-window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||'',kills:+S.kills||0,lvl:+S.lvl||1,bosses:G?Math.max(0,G.bossN-(G.boss?1:0)):0}:null,chars:CHARS,v:'3f5f73a616',mirror:{snap:mirSnap,open:mirOpen,feed:mirFeed,close:mirClose,failed:()=>MIR.failed,stat:()=>({on:MIR.on,ready:MIR.ready,drawn:MIR.drawn,got:MIR.got,applied:MIR.applied,lead:+(MIR.newest-MIR.lt).toFixed(3),q:MIR.q.length,err:MIR.err,why:MIR.lastErr||'',r:+MIR.r.toFixed(2),hold:MIR.lastMode})},mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills,bosses:Math.max(0,G.bossN-(G.boss?1:0)),won:!!G.won}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t},boss:()=>{if(G)G.bossT=0},mfail:()=>{MIR.failed=true},noauto:()=>{if(G)G.autoPick=false},snd:()=>{try{return [Tone.Transport.state,!!Music.ready,Music.src,!!Music.asleep]}catch(e){return [String(e)]}},st:()=>G?{px:+G.p.x.toFixed(2),pz:+G.p.z.toFixed(2),hp:Math.round(G.p.hp),en:G.en.length,t:+G.t.toFixed(2),time:+G.time.toFixed(3),lvl:G.lvl,kills:G.kills,boss:!!G.boss,gm:G.gm.length,b:G.b.length,eb:G.eb.length,pk:G.pk.length,w:Object.keys(G.w).join(','),bt:G.btT>0,star:G.starT>0,nuke:!!G.nuke,sup:G.sup?G.sup.length:0,supC:G.supC||0,dead:!!G.dead,mode}:null,ens:()=>G?G.en.filter(e=>e._i).slice(0,4000).map(e=>[e._i,+e.x.toFixed(2),+e.z.toFixed(2),e.t,e.el?1:0,e.child?1:0,+(e.s||0).toFixed(2),+(e.hp/e.max).toFixed(2)]):[]}:{})};
+window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||'',kills:+S.kills||0,lvl:+S.lvl||1,bosses:G?Math.max(0,G.bossN-(G.boss?1:0)):0}:null,chars:CHARS,v:'b2f57875d8',mirror:{snap:mirSnap,open:mirOpen,feed:mirFeed,close:mirClose,failed:()=>MIR.failed,stat:()=>({on:MIR.on,ready:MIR.ready,drawn:MIR.drawn,got:MIR.got,applied:MIR.applied,lead:+(MIR.newest-MIR.lt).toFixed(3),q:MIR.q.length,err:MIR.err,why:MIR.lastErr||'',r:+MIR.r.toFixed(2),hold:MIR.lastMode})},mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills,bosses:Math.max(0,G.bossN-(G.boss?1:0)),won:!!G.won}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},chest:n=>{if(G)G.openChest=n||1},loot:()=>({n:LOOT.rows.length,t:+LOOT.t.toFixed(2),dur:LOOT.dur,head:LOOT.head,rows:LOOT.rows.map(r=>r.g+' '+r.n+(r.tag?' · '+r.tag:''))}),god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t},boss:()=>{if(G)G.bossT=0},mfail:()=>{MIR.failed=true},noauto:()=>{if(G)G.autoPick=false},snd:()=>{try{return [Tone.Transport.state,!!Music.ready,Music.src,!!Music.asleep]}catch(e){return [String(e)]}},st:()=>G?{px:+G.p.x.toFixed(2),pz:+G.p.z.toFixed(2),hp:Math.round(G.p.hp),en:G.en.length,t:+G.t.toFixed(2),time:+G.time.toFixed(3),lvl:G.lvl,kills:G.kills,boss:!!G.boss,gm:G.gm.length,b:G.b.length,eb:G.eb.length,pk:G.pk.length,w:Object.keys(G.w).join(','),bt:G.btT>0,star:G.starT>0,nuke:!!G.nuke,sup:G.sup?G.sup.length:0,supC:G.supC||0,dead:!!G.dead,mode}:null,ens:()=>G?G.en.filter(e=>e._i).slice(0,4000).map(e=>[e._i,+e.x.toFixed(2),+e.z.toFixed(2),e.t,e.el?1:0,e.child?1:0,+(e.s||0).toFixed(2),+(e.hp/e.max).toFixed(2)]):[]}:{})};
 })();

@@ -51,6 +51,7 @@
   body.ehWatch #ehPts{top:calc(104px + env(safe-area-inset-top))}
   .lb li.r1 .rk,.lb li.r1 .t{color:var(--disk)}
   .lb li.me{background:rgba(127,227,255,.14);box-shadow:inset 3px 0 0 var(--cold)}
+  .lb ol.bots{border-style:dashed}.lb ol.bots li{font-size:14px;padding:5px 12px}.lb ol.bots .t{font-weight:500}.lb .msg.bots{font-size:12px;margin-top:4px}
   .lb li.gap{display:block;text-align:center;color:var(--dim);padding:2px;font-size:13px}
   .lb .msg{font-size:14px;color:var(--dim);margin:0;text-align:center;line-height:1.45}
   .lb .msg b{color:var(--ink)}
@@ -75,8 +76,13 @@
     return h + '</ol>';
   }
   function standLine(b) {
-    if (!b.me) return '';
-    return `<p class="msg">Your best: <b>${val(b.me, b.by || 't')}</b>, <b>#${b.me.rank}</b> of ${b.total} player${b.total === 1 ? '' : 's'}.</p>`;
+    return (b.me ? `<p class="msg">Your best: <b>${val(b.me, b.by || 't')}</b>, <b>#${b.me.rank}</b> of ${b.total} player${b.total === 1 ? '' : 's'}.</p>` : '') + botsHTML(b);
+  }
+  /* Job B: the four computer players, in their own strip under the board (never on it, never in tournaments or dares) */
+  function botsHTML(b) {
+    if (!b.bots || !b.bots.length) return '';
+    const by = b.by || 't', rows = b.bots.slice().sort((x, y) => (y[by] || 0) - (x[by] || 0));
+    return `<p class="msg bots">🤖 Computer players · same game, same luck, not on the board</p><ol class="bots">` + rows.map(r => `<li><span class="rk">🤖</span><span>${charE(r.char)}</span><span class="nm">${esc(r.name)}</span><span class="t">${val(r, by)}<small>${nf(r.runs)} run${r.runs === 1 ? '' : 's'} · usually ${tm(r.avg)}</small></span></li>`).join('') + '</ol>';
   }
 
   /* ---- a run ticket when a run starts (a posted time can't be longer than its ticket is old) ---- */

@@ -240,7 +240,7 @@
     const v = E('scView'); if (!v) return; const c = v.querySelector('.card');
     const inp = E('scText'), keep = inp ? inp.value : '', had = document.activeElement === inp, ul0 = c.querySelector('ul'), atEnd = !ul0 || ul0.scrollHeight - ul0.scrollTop - ul0.clientHeight < 40, top0 = c.scrollTop;
     const lv = liveNow.filter(p => !p.me);
-    const rows = lv.length ? lv.map(p => `<div class="row"><span>${charE(p.char)}</span><span class="nm">${esc(p.name)}</span><span class="st">${tm(p.t)} · LV ${p.lvl}${p.watch ? ' · 👀' + p.watch : ''}</span><button data-sc="watch" data-id="${esc(p.id)}" data-name="${esc(p.name)}">👀 Watch</button></div>`).join('')
+    const rows = lv.length ? lv.map(p => `<div class="row"><span>${charE(p.char)}</span><span class="nm">${p.bot ? '🤖 ' : ''}${esc(p.name)}</span><span class="st">${tm(p.t)} · LV ${p.lvl}${p.watch ? ' · 👀' + p.watch : ''}</span><button data-sc="watch" data-id="${esc(p.id)}" data-name="${esc(p.name)}">👀 Watch</button></div>`).join('')
       : `<p class="msg">Nobody else is playing right now.</p>`;
     const list = msgs.length ? msgs.slice(-80).map(m => m.sys ? `<li class="sys">${esc(m.text)}<i>${ago(m.at)}</i></li>` : `<li><b>${esc(m.name)}</b> ${esc(m.text)}<i>${ago(m.at)}</i></li>`).join('') : `<li style="color:var(--dim)">No messages yet. Say hi.</li>`;
     c.innerHTML = `<h3>💬 Chat · Watch · Tournaments</h3>${cupHTML()}${daresHTML()}
@@ -270,7 +270,7 @@
     v.innerHTML = `<div class="pic"><div class="top"><button data-sc="back">◀ Back</button><span id="scWTop">${esc(name)}</span><button data-sc="next" id="scWNext" hidden>Next ▶</button></div><img id="scWImg" alt=""><img id="scWImg2" alt=""><div class="note" id="scWNote">Getting the picture…</div><div class="scFeed" id="scWFeed"></div></div>
       <div class="emo">${EMOS.map(e => `<button data-sc="cheer" data-e="${e}">${emH(e)}</button>`).join('')}</div>
       <form class="bar" data-sc="say"><input id="scWText" maxlength="140" autocomplete="off" enterkeyhint="send" placeholder="${myName() ? 'Say something' : 'Your name first'}"><button type="submit">Send</button></form>`;
-    document.body.appendChild(v); W = { id, name, url: '' };
+    document.body.appendChild(v); W = { id, name, url: '', bot: !!(liveNow.find(p => p.id === id) || {}).bot };
     /* Same game version on both phones: redraw the game here from its movements (sharp, 30 pictures a second or more, with
        sound). This has to start inside the tap, or the phone will not let the sound play. Anything else: pictures. */
     const lp = liveNow.find(p => p.id === id), M = mir();
@@ -317,12 +317,15 @@
     if (info && info.name) me.last = `${tm(info.t || 0)} · LV ${info.lvl || 1} · ${Number(info.kills || 0).toLocaleString()} 💀`;
     if (me.mir && Date.now() - svLast > (svS.length < 4 ? 400 : 2000)) svPing();
     let dl = ''; if (me.mir) { let g = null; try { g = window.EH_GW && window.EH_GW(); } catch (e) {} if (g && g.delN > 3 && SV.ok) dl = ` · ${Math.max(0, g.delay).toFixed(1)} s behind`; }
-    if (info && info.name) E('scWTop').textContent = me.mir ? `👀 ${info.name}` + (info.watch > 1 ? ` · ${info.watch} watching` : '') + dl
+    if (info && info.bot) me.bot = true;
+    if (info && info.name) E('scWTop').textContent = me.mir ? `👀 ${me.bot ? '🤖 ' : ''}${info.name}` + (info.watch > 1 ? ` · ${info.watch} watching` : '') + dl
       : `${info.name} · ${tm(info.t || 0)} · LV ${info.lvl || 1} · ${Number(info.kills || 0).toLocaleString()} 💀` + (info.watch > 1 ? ` · 👀 ${info.watch}` : '');
     if (me.mir && !me.over) { let st = null; try { st = mir().stat(); } catch (e) {} const n = E('scWNote');
       if (st && n) { const h = st.hold; if (h !== me.h) { me.h = h; me.hAt = Date.now(); } const t = !st.ready ? 'Getting the game…' : Date.now() - me.hAt < 600 ? '' : h === 'g3level' ? me.name + ' is choosing an upgrade…' : h === 'g3chest' ? me.name + ' is opening treasure…' : h === 'g3pause' ? me.name + ' paused the game' : h === 'g3duel' ? me.name + ' is in a boss duel…' : ''; n.hidden = !t; n.textContent = t; } }
     const nx = E('scWNext'); if (nx) nx.hidden = liveNow.filter(p => !p.me && p.id !== me.id).length === 0;
   }
+  function botNote(me) { const n = E('scWNote'); if (!n || me.over || me.bn) return; me.bn = true; n.hidden = false;
+    n.innerHTML = `<div class="endc"><b>🤖 ${esc(me.name)} is a computer player.</b><div>It can only be watched on the newest version of the game.</div><div class="eb"><button data-sc="upd">Update the game</button><button data-sc="back">Back</button></div></div>`; }
   function over(me) { me.over = true; const n = E('scWNote'); if (!n) return; n.hidden = false;
     n.innerHTML = `<div class="endc"><b>${esc(me.name)}’s run is over.</b>${me.last ? `<div>${esc(me.last)}</div>` : ''}<div class="eb"><button data-sc="next2">Watch someone else</button><button data-sc="play">Play</button></div></div>`; const sw = E('scWatch'); if (sw) sw.classList.add('done'); ['scWImg', 'scWImg2'].forEach(i => { if (E(i)) E(i).style.filter = 'brightness(.35)'; }); topLine(me, null); }
   async function stream(me) {
@@ -354,8 +357,9 @@
   }
   async function loop(me) {
     let how = Q.get('watch') === 'one' ? 'one' : 'stream'; if (!me.mir) me.how = how;
-    setTimeout(() => { if (W === me && !me.shown) { E('scWNote').hidden = false; E('scWNote').textContent = 'Waiting for ' + me.name + '’s picture…'; } }, 7000);
+    setTimeout(() => { if (W === me && !me.shown && !me.bot) { E('scWNote').hidden = false; E('scWNote').textContent = 'Waiting for ' + me.name + '’s picture…'; } }, 7000);
     while (W === me) {
+      if (me.bot && !me.mir) botNote(me);
       if (how === 'stream') {
         const r = await stream(me);
         if (r === 'closed' || W !== me) return; if (r === 'over') return over(me);
@@ -486,6 +490,7 @@
     if (k === 'rename') { ls.set('eh-name', ''); draw(); E('scText').focus(); }
     if (k === 'watch') openWatch(d.id, d.name);
     if (k === 'back') { closeWatch(); if (viewOpen()) draw(); }
+    if (k === 'upd') { let q; try { q = new URLSearchParams(location.search); } catch (err) { q = new URLSearchParams(); } q.set('u', String(Date.now())); location.replace(location.pathname + '?' + q.toString()); }
     if (k === 'next2') { const cur = W && W.id, l = liveNow.filter(p => !p.me && p.id !== cur); closeWatch(); if (l.length) openWatch(l[0].id, l[0].name); else openView(); }
     if (k === 'play') { closeWatch(); if (E('scView')) E('scView').hidden = true; const sb = E('startBtn'); if (sb) sb.click(); }
     if (k === 'next' && W) { const l = liveNow.filter(p => !p.me), i = l.findIndex(p => p.id === W.id), n = l[(i + 1) % l.length]; if (n) openWatch(n.id, n.name); }

@@ -36,10 +36,13 @@ header .hint{margin-left:auto;font-size:13px}
     if (live) {
       const now = Date.now(), ids = new Set(live.map(p => p.id));
       for (const p of live) {
-        if (tiles.has(p.id)) { tiles.get(p.id).seen = now; continue; } if (tiles.size >= MAX) continue;
+        if (tiles.has(p.id)) { tiles.get(p.id).seen = now; continue; }
+        if (tiles.size >= MAX) {                          // full: a person takes a computer player's tile, never the other way round
+          const v = p.bot ? null : [...tiles].find(([, t]) => t.bot); if (!v) continue; v[1].el.remove(); tiles.delete(v[0]);
+        }
         const el = document.createElement('div'); el.className = 'tile'; const f = document.createElement('iframe');
-        f.src = 'index.html?intro=off&see=' + encodeURIComponent(p.id) + (tb ? '&board=' + encodeURIComponent(tb) : ''); f.allow = 'autoplay'; f.title = p.name || 'A game';
-        el.appendChild(f); grid.appendChild(el); tiles.set(p.id, { el, seen: now });
+        f.src = 'index.html?intro=off&see=' + encodeURIComponent(p.id) + (tb ? '&board=' + encodeURIComponent(tb) : ''); f.allow = 'autoplay'; f.title = (p.bot ? '🤖 ' : '') + (p.name || 'A game');
+        el.appendChild(f); grid.appendChild(el); tiles.set(p.id, { el, seen: now, bot: !!p.bot });
       }
       for (const [id, t] of tiles) { if (ids.has(id)) continue; t.el.classList.add('gone'); if (now - t.seen > 9000) { t.el.remove(); tiles.delete(id); } }
       document.getElementById('none').hidden = tiles.size > 0;
