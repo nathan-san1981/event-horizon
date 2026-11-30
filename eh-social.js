@@ -90,11 +90,15 @@
   #scWatch .top button{border-radius:999px;border:1px solid var(--line);background:rgba(5,4,10,.6);color:var(--ink);padding:7px 13px;font-size:14px;white-space:nowrap}
   #scWatch .top span{flex:1;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #scWatch .note{z-index:4;position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:15px;text-align:center;padding:20px}
+#scWatch .endc{background:rgba(14,10,30,.88);border:1px solid var(--line);border-radius:16px;padding:18px 18px 14px;color:var(--ink);line-height:1.5;max-width:320px}
+#scWatch .endc .eb{display:flex;gap:8px;justify-content:center;margin-top:12px;flex-wrap:wrap}
+#scWatch .endc button{border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:var(--ink);padding:9px 14px;font-size:14px}
   #scWatch .scFeed{position:absolute;left:calc(8px + env(safe-area-inset-left));bottom:10px;z-index:5;font-size:15px}
   #scWatch .emo{display:flex;gap:2px;padding:2px 6px;background:rgba(5,4,10,.92);overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;scroll-snap-type:x proximity;-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
   #scWatch .emo::-webkit-scrollbar{display:none}
   #scWatch .emo button{flex:0 0 auto;background:none;border:0;font-size:27px;padding:5px 7px;scroll-snap-align:start;line-height:1}
   .scE{width:1.1em;height:1.1em;vertical-align:-.18em}
+  .scFeed .rx img.scE{width:1.7em;height:1.7em;vertical-align:-.45em;margin:-4px 0}   /* the drawn turd: its picture has empty space around it */
   #scWatch img.scE,#scWatch.mir img.scE{position:static;display:inline-block;width:1.1em;height:1.1em;opacity:1}   /* not the watch-picture rule above */
   .scFeed .em{font-size:19px;vertical-align:-2px}
   #scWatch.mir,#scWatch.mir .pic{background:transparent}
@@ -311,13 +315,16 @@
       if (em === '👀') feedAdd(E('scWFeed'), '', '👀 ' + (fr || 'Someone') + ' is watching'); else cheerFx(em, fr);
     }
     if (info && info.name) me.last = `${tm(info.t || 0)} · LV ${info.lvl || 1} · ${Number(info.kills || 0).toLocaleString()} 💀`;
-    if (info && info.name) E('scWTop').textContent = me.mir ? `👀 ${info.name}` + (info.watch > 1 ? ` · ${info.watch} watching` : '')
+    if (me.mir && Date.now() - svLast > (svS.length < 4 ? 400 : 2000)) svPing();
+    let dl = ''; if (me.mir) { let g = null; try { g = window.EH_GW && window.EH_GW(); } catch (e) {} if (g && g.delN > 3 && SV.ok) dl = ` · ${Math.max(0, g.delay).toFixed(1)} s behind`; }
+    if (info && info.name) E('scWTop').textContent = me.mir ? `👀 ${info.name}` + (info.watch > 1 ? ` · ${info.watch} watching` : '') + dl
       : `${info.name} · ${tm(info.t || 0)} · LV ${info.lvl || 1} · ${Number(info.kills || 0).toLocaleString()} 💀` + (info.watch > 1 ? ` · 👀 ${info.watch}` : '');
     if (me.mir && !me.over) { let st = null; try { st = mir().stat(); } catch (e) {} const n = E('scWNote');
-      if (st && n) { const h = st.hold; if (h !== me.h) { me.h = h; me.hAt = Date.now(); } const t = !st.ready ? 'Getting the game…' : Date.now() - me.hAt < 600 ? '' : h === 'g3level' ? me.name + ' is choosing an upgrade…' : h === 'g3chest' ? me.name + ' is opening treasure…' : h === 'g3pause' ? me.name + ' paused the game' : ''; n.hidden = !t; n.textContent = t; } }
+      if (st && n) { const h = st.hold; if (h !== me.h) { me.h = h; me.hAt = Date.now(); } const t = !st.ready ? 'Getting the game…' : Date.now() - me.hAt < 600 ? '' : h === 'g3level' ? me.name + ' is choosing an upgrade…' : h === 'g3chest' ? me.name + ' is opening treasure…' : h === 'g3pause' ? me.name + ' paused the game' : h === 'g3duel' ? me.name + ' is in a boss duel…' : ''; n.hidden = !t; n.textContent = t; } }
     const nx = E('scWNext'); if (nx) nx.hidden = liveNow.filter(p => !p.me && p.id !== me.id).length === 0;
   }
-  function over(me) { me.over = true; const n = E('scWNote'); if (!n) return; n.hidden = false; n.textContent = me.name + '’s run is over.' + (me.last ? ' ' + me.last : ''); const sw = E('scWatch'); if (sw) sw.classList.add('done'); ['scWImg', 'scWImg2'].forEach(i => { if (E(i)) E(i).style.filter = 'brightness(.35)'; }); topLine(me, null); }
+  function over(me) { me.over = true; const n = E('scWNote'); if (!n) return; n.hidden = false;
+    n.innerHTML = `<div class="endc"><b>${esc(me.name)}’s run is over.</b>${me.last ? `<div>${esc(me.last)}</div>` : ''}<div class="eb"><button data-sc="next2">Watch someone else</button><button data-sc="play">Play</button></div></div>`; const sw = E('scWatch'); if (sw) sw.classList.add('done'); ['scWImg', 'scWImg2'].forEach(i => { if (E(i)) E(i).style.filter = 'brightness(.35)'; }); topLine(me, null); }
   async function stream(me) {
     const ctl = new AbortController(); me.abort = () => ctl.abort(); let lastData = Date.now(), frames = 0;
     const guard = setInterval(() => { if (Date.now() - lastData > (frames ? 6000 : 3500)) ctl.abort(); }, 500);
@@ -416,12 +423,19 @@
   /* For people watching by redraw: what is where in my game, as numbers, about 10 times a second (the monster list every
      other time). Much lighter than pictures: no copy off the graphics card, no JPEG. */
   let stIn = 0, lastSt = 0, stN = 0; const stStat = window.EH_ST = { sent: 0, bytes: 0 };
+  /* Job A: both phones keep the board server's clock (best of the last ten round trips), so the player can stamp each
+     update and the watcher can show how far behind it really is. The game reads window.EH_SV. */
+  const svS = [], SV = window.EH_SV = { ok: false, off: 0, rtt: 0 }; let svLast = 0;
+  function svAdd(t0, t1, now) { if (!(now > 0)) return; svS.push([t1 - t0, now - (t0 + t1) / 2]); if (svS.length > 10) svS.shift(); const b = svS.reduce((a, x) => x[0] < a[0] ? x : a); SV.off = b[1]; SV.rtt = b[0]; SV.ok = true; }
+  function svPing() { const t0 = Date.now(); svLast = t0; fetch(API + '/clock', { cache: 'no-store' }).then(r => r.json()).then(j => svAdd(t0, Date.now(), j.now)).catch(() => {}); }
+  // nothing leaves this phone outside play: not during the trip into the hole, the wake-up, the ending films or the end screen
+  const canSend = () => /^(g3|g3level|g3chest|g3pause)$/.test(mode());
   function stSend(full) {
-    const M = mir(); if (!M) return; let b = null;
+    const M = mir(); if (!M || !canSend()) return; let b = null;
     try { b = M.snap(full || (stN & 1) === 0); } catch (e) {} if (!b) return;
-    stN++; stIn++; stStat.sent++; stStat.bytes += b.byteLength;
+    stN++; stIn++; stStat.sent++; stStat.bytes += b.byteLength; const t0 = Date.now();
     fetch(API + '/live/state?pid=' + pid + '&n=' + stN, { method: 'POST', body: b, headers: { 'Content-Type': 'text/plain' } })
-      .then(r => r.json()).then(j => { stIn = Math.max(0, stIn - 1); if (j.ws === 0) watchedS = 0; }).catch(() => { stIn = Math.max(0, stIn - 1); });
+      .then(r => r.json()).then(j => { stIn = Math.max(0, stIn - 1); svAdd(t0, Date.now(), j.now); if (j.ws === 0) watchedS = 0; }).catch(() => { stIn = Math.max(0, stIn - 1); });
   }
   function stTick(now) {
     const m = mode(); if (m !== 'g3' && m !== 'g3level' && m !== 'g3chest') return;
@@ -437,7 +451,7 @@
   function tick() {
     const now = performance.now(); if (lastTick) ft += (Math.min(100, now - lastTick) - ft) * .05; lastTick = now;   // how the game itself is doing
     if (watchedS) stTick(now);
-    if (!watchedP || mode() !== 'g3') return;
+    if (!watchedP || mode() !== 'g3' || !canSend()) return;
     if (inflight && now - lastCap > 4000) inflight = 0;
     if (now - lastCap < (useWorker ? 95 : 240) * (ft > 26 ? 2.2 : 1) || inflight >= (useWorker ? 2 : 1)) return;
     const g = E('g'); if (!g || g.hidden || !g.width) return;
@@ -472,6 +486,8 @@
     if (k === 'rename') { ls.set('eh-name', ''); draw(); E('scText').focus(); }
     if (k === 'watch') openWatch(d.id, d.name);
     if (k === 'back') { closeWatch(); if (viewOpen()) draw(); }
+    if (k === 'next2') { const cur = W && W.id, l = liveNow.filter(p => !p.me && p.id !== cur); closeWatch(); if (l.length) openWatch(l[0].id, l[0].name); else openView(); }
+    if (k === 'play') { closeWatch(); if (E('scView')) E('scView').hidden = true; const sb = E('startBtn'); if (sb) sb.click(); }
     if (k === 'next' && W) { const l = liveNow.filter(p => !p.me), i = l.findIndex(p => p.id === W.id), n = l[(i + 1) % l.length]; if (n) openWatch(n.id, n.name); }
     if (k === 'cheer' && W) {                       // one cheer every 1.5 s per watcher (the bar dims while it waits)
       const bar = a.parentNode; if (bar.classList.contains('cool')) return; bar.classList.add('cool'); setTimeout(() => bar.classList.remove('cool'), 1500);

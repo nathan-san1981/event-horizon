@@ -2170,10 +2170,18 @@ function monsterAI(e,T,d,dx,dz,dt,sp){
     if(d<20)return [-dx*.5,-dz*.5,sp];return}
 }
 function aiOverlay(proj){
-  // charger telegraph: a red line along the dash
-  ctx.lineWidth=3;
-  for(const e of G.en){if(e.dead||e.st!==1)continue;const [x0,y0,ok]=proj(e.x,.2,e.z);if(!ok)continue;const [x1,y1]=proj(e.x+e.ax*26,.2,e.z+e.az*26);
-    ctx.strokeStyle=`rgba(255,70,60,${.35+.4*Math.abs(Math.sin(G.time*20))})`;ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.stroke()}}
+  // charger telegraph: a row of dash arrows (>>>) along the path, filling in as the charge winds up
+  ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
+  const N=7,L=26,fl=Math.abs(Math.sin(G.time*14));
+  for(const e of G.en){if(e.dead||e.st!==1)continue;const [,,ok]=proj(e.x,.2,e.z);if(!ok)continue;
+    const prog=1-Math.max(0,e.stT)/.75,mv=(G.time*1.6)%1;
+    for(let i=0;i<N;i++){const t=(i+mv)/N,u=t*L;
+      const [cx,cy,ok1]=proj(e.x+e.ax*u,.2,e.z+e.az*u),[fx,fy]=proj(e.x+e.ax*(u+1),.2,e.z+e.az*(u+1));if(!ok1)continue;
+      let dx=fx-cx,dy=fy-cy;const s=Math.hypot(dx,dy)||1;dx/=s;dy/=s;const sz=Math.max(7,Math.min(26,s*1.3));
+      const lit=t<=prog,fade=Math.min(1,t*4,(1-t)*4);
+      ctx.lineWidth=lit?4.5:3;ctx.strokeStyle=lit?`rgba(255,${120+80*fl|0},60,${.95*fade})`:`rgba(255,80,60,${.4*fade})`;
+      ctx.beginPath();ctx.moveTo(cx-dx*sz-dy*sz,cy-dy*sz+dx*sz);ctx.lineTo(cx,cy);ctx.lineTo(cx-dx*sz+dy*sz,cy-dy*sz-dx*sz);ctx.stroke()}}
+  ctx.restore()}
 /* level ups: one screen for a burst, pick in place, and a short breather before the next */
 function g3Level(){
   if(G.autoPick){while(G.pendLv>0){G.pendLv--;applyOpt(g3Options()[0])}return}
@@ -2743,7 +2751,7 @@ if(PF.bench){
    Nothing here runs unless somebody is watching.
    mirSnap()  on the player's phone: the state as a small packet (every time), plus the monster list (every other time).
    mirOpen/mirFeed/mirClose  on the watcher's phone. mode is 'watch' while it runs. ---- */
-const MIRV=1;
+const MIRV=2;      // v2 (Job A, g16-watch.js): gem numbers, pickup and pick notes, server-clock stamps, the gem list
 const MIR={on:false,allow:0,seq:0,ens:new WeakSet(),q:[],lt:0,newest:0,by:new Map(),inp:{x:0,y:0},stick:{x:0,y:0},lastMode:'g3',ready:false,err:0,failed:false,
   r:1,ring:[],own:new Set(),keys:[],gen:0,save:null,drawn:0,got:0,applied:0,lastDraw:0,rest:0,ka:0,buf:.2,ch:-1,bossHp:0,skN:0,sub:{},
   enc:new TextEncoder(),dec:new TextDecoder()};
@@ -2770,15 +2778,17 @@ function mirSnap(full){
   const p=G.p,en=G.en,ens=MIR.ens;
   let inp={x:0,y:0};try{inp=input()}catch(e){}
   const st={v:MIRV,tau:G.time,m:mode,ix:mr2(inp.x),iy:mr2(inp.y),p:{x:Math.round(p.x*1000)/1000,z:Math.round(p.z*1000)/1000,hp:mr2(p.hp),max:p.max}};
+  if(typeof mirExtra==='function')mirExtra(st,full);                       // g16-watch.js: gems, notes, clock stamp
   if(!full){const js=MIR.enc.encode(JSON.stringify(st)),buf=new ArrayBuffer(4+js.length);new DataView(buf).setUint32(0,js.length);new Uint8Array(buf).set(js,4);return buf}
   for(const e of en){if(!e._i){e._i=++MIR.seq;ens.add(e)}}
   const g={};for(const k in G){if(MIR_SKIP.has(k))continue;const x=mirPlain(G[k],0,true);if(x!==undefined)g[k]=x}
   let boss=null;if(G.boss&&!G.boss.dead){const b=G.boss;boss={};for(const k in b){if(k==='mesh'||k==='trail'||k==='h')continue;const x=mirPlain(b[k],1);if(x!==undefined)boss[k]=x}}
   st.ch=charI;st.g=g;st.boss=boss;
+  let xt=null;try{xt=typeof mirTailX==='function'?mirTailX(full):null}catch(e){}if(xt)st.gb=xt.length;   // g16-watch.js: the gem list, at the very end
   const js=MIR.enc.encode(JSON.stringify(st)),eb=G.eb,nb=Math.min(eb.length,250);
   let n=0;for(const e of en)if(e.boss===undefined&&!e.dead)n++;n=Math.min(n,4000);
   // the monsters: number (as a step from the one before), place, kind. The enemy shots: place, speed, time left.
-  const u8=new Uint8Array(4+js.length+5+n*10+nb*6),dv=new DataView(u8.buffer);dv.setUint32(0,js.length);u8.set(js,4);
+  const u8=new Uint8Array(4+js.length+5+n*10+nb*6+(xt?xt.length:0)),dv=new DataView(u8.buffer);dv.setUint32(0,js.length);u8.set(js,4);
   let o=4+js.length,c=0,last=0;u8[o]=2;dv.setUint16(o+1,n);dv.setUint16(o+3,nb);o+=5;
   for(const e of en){if(e.boss!==undefined||e.dead)continue;if(c++>=n)break;const id=e._i,d=id-last;last=id;
     if(d>0&&d<128)u8[o++]=d;else if(d>0&&d<16384){u8[o++]=128|d>>8;u8[o++]=d&255}else{u8[o++]=0;u8[o++]=id>>>16&255;u8[o++]=id>>>8&255;u8[o++]=id&255}
@@ -2786,6 +2796,7 @@ function mirSnap(full){
     const fl=(e.el?32:0)|(e.child?64:0)|(e.fuse>0?128:0),s=e.s||1;
     if(e.t<31&&e.t>=0&&Math.abs(s-(e.el?1.7:1))<.02)u8[o++]=e.t|fl;else{u8[o++]=31|fl;u8[o++]=e.t&255;u8[o++]=clamp(Math.round(s*40),1,255)}}
   for(let i=0;i<nb;i++){const b=eb[i];mirPos(u8,o,b.x-p.x,b.z-p.z);dv.setInt8(o+3,clamp(Math.round(b.vx*4),-127,127));dv.setInt8(o+4,clamp(Math.round(b.vz*4),-127,127));u8[o+5]=clamp(Math.round(b.life*25),0,255);o+=6}
+  if(xt){u8.set(xt,o);o+=xt.length}
   return u8.buffer.slice(0,o)}
 
 /* ---------- the watcher's phone ---------- */
@@ -2975,9 +2986,12 @@ function mirFrame(rdt){
    game-over and pause screens (never in the middle of a run). One tap loads the new version; the address gets a fresh
    ?u= so GitHub's 10-minute cache can't hand back the old page. Off in ?perf/?bench and on file:// copies.
    When the check finds this copy is the newest, a small "✓ Latest version" line shows on the same screens instead. ---- */
+/* 2026-11-29 (Nathan, via nathan-67: "yes pass it on"): compare EVERY script's ?v= stamp, not only eh-3's, so a change to
+   just the chat (eh-social.js), eh-board.js, eh-health.js or eh-home.js also shows the pill. */
 (function(){
-  const mine=(()=>{const s=[...document.scripts].map(x=>x.src||'').find(x=>/eh-3\.js\?v=/.test(x));return s?s.split('v=')[1].slice(0,8):''})();
-  if(!mine||PF.perf||PF.bench||location.protocol==='file:')return;
+  const stamps=list=>{const m=new Map();for(const x of list){const r=/([\w.-]+\.js)\?v=([0-9a-f]+)/.exec(x||'');if(r)m.set(r[1],r[2])}return m};
+  const now=()=>stamps([...document.scripts].map(x=>x.getAttribute('src')||''));   // read again at each check: the later script tags aren't parsed yet when this runs
+  if(!now().has('eh-3.js')||PF.perf||PF.bench||location.protocol==='file:')return;
   let newer='',busy=false,last=0;
   const pill=document.createElement('button');pill.id='ehUpd';pill.hidden=true;pill.type='button';
   pill.textContent='✨ New version — tap to update';
@@ -3000,12 +3014,552 @@ function mirFrame(rdt){
   async function check(){
     if(busy||document.hidden)return;busy=true;last=Date.now();
     try{const r=await fetch('index.html?u='+Date.now(),{cache:'no-store'});
-      if(r.ok){const m=(await r.text()).match(/eh-3\.js\?v=([0-9a-f]{8})/);if(m){checked=true;if(m[1]!==mine)newer=m[1]}}}catch(e){}
+      if(r.ok){const site=stamps(((await r.text()).match(/src="[^"]*\?v=[0-9a-f]+"/g)||[]));
+        if(site.has('eh-3.js')){checked=true;const mine=now(),diff=[...site].some(([k,v])=>mine.get(k)!==v);   // any script on the site that this copy doesn't have, or has older
+          if(diff)newer=[...site].sort().map(([k,v])=>v).join('').slice(0,16)}}}catch(e){}
     busy=false;show()}
   setInterval(()=>{show();if(Date.now()-last>180000)check()},1000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-last>15000)check()});
   setTimeout(check,2500);
 })();
+
+/* ---- v20 Job A (2026-11-29): watching you can trust. Plan: ~/Documents/Event Horizon/build plan (Job A).
+   1. Gems match the real game: every gem has a number (the monster that dropped it, or a counter for any other gem). Each
+      update says which gems were just taken (gx) or tidied away (gr), and which new gems the watcher can't make itself (gn).
+      About once a second the whole gem list rides at the end of a full update, so a late joiner gets them all.
+   2. Pickups and upgrade picks travel as short numbered notes (ev), each sent in three updates in a row and played once.
+   3. Delay readout: both phones know the board server's clock (window.EH_SV, kept by eh-social.js); every update is stamped
+      with it, so the watcher can show how far behind it really is.
+   4. Cushion: the watcher waits 0.10 to 0.30 s depending on how bumpy the connection is (was always 0.2 s).
+   5. Nothing leaves the player's phone outside play: mirSnap returns nothing unless the mode is g3, g3level, g3chest or
+      g3pause (eh-social.js checks the same rule before sending).
+   Hooks: g13-mirror.js calls mirExtra(st,full) before it encodes a packet and mirTailX(full) for the gem block. ---- */
+const GW={id:8000000,kill:null,used:false,last:new Map(),gx:[],gr:[],gn:[],ev:[],evN:0,full:0,chest:null,
+  // watcher side
+  pend:[],played:new Set(),taken:new Map(),gone:new Map(),del:0,delN:0,jit:0,target:.2,box:[],boxT:0,lastMode:'g3'};
+const GWV=[1,3,10,20];                                      // a gem's value on the watcher only decides its colour
+const mirSendOk=()=>mode==='g3'||mode==='g3level'||mode==='g3chest'||mode==='g3pause';
+const svNow=()=>{const s=window.EH_SV;return s&&s.ok?Date.now()+s.off:0};
+
+/* ---------- the player's phone ---------- */
+{
+  const kE=killE;killE=function(e){const pk=GW.kill,pu=GW.used;GW.kill=e&&e._i||null;GW.used=false;try{return kE.apply(this,arguments)}finally{GW.kill=pk;GW.used=pu}};
+  const dG=dropGem;dropGem=function(x,z,v,vy){
+    if(MIR.on){                                               // watcher: only the first gem of a kill it was told about; the rest come from the player
+      if(GW.mk){const r=dG.apply(this,arguments);const g=G.gm[G.gm.length-1];if(g){g._g=GW.mk;g._b=G.time}return r}
+      if(!MIR.allow||!GW.kill||GW.used)return;GW.used=true;if(GW.taken.has(GW.kill)||GW.gone.has(GW.kill))return;
+      const r=dG.apply(this,arguments);const g=G.gm[G.gm.length-1];if(g){g._g=GW.kill;g._b=G.time}return r}
+    const r=dG.apply(this,arguments);
+    if(GW.kill&&!GW.used){GW.used=true;const g=G.gm[G.gm.length-1];if(g&&!g._g)g._g=GW.kill}
+    return r};
+  const mG=mergeGems;mergeGems=function(){if(MIR.on)return;return mG.apply(this,arguments)};
+  const uP=usePk;usePk=function(q){
+    if(MIR.on){if(GW.play)return uP.apply(this,arguments);return}   // the watcher plays the real pickups from the notes, not its own guesses
+    if(q&&q.kind&&q.kind!=='chest')gwEv('pk',{k:q.kind});
+    return uP.apply(this,arguments)};
+  const aO=applyOpt;applyOpt=function(o){
+    if(MIR.on)return aO.apply(this,arguments);
+    let f=null;try{f=optInfo(o)}catch(e){}                   // read before applying: optInfo reads the current levels
+    const r=aO.apply(this,arguments);
+    if(f){const it={g:f.g||'',n:f.n||'',tag:f.tag||'',kind:o.kind||''};
+      if(GW.chest)GW.chest.push(it);else{if(GW.runG!==G){GW.runG=G;GW.lv=1}gwEv('pick',Object.assign(it,{lvl:++GW.lv}))}}   // every pick outside a chest is one level up: level 2 first
+    return r};
+  const gC=g3Chest;g3Chest=function(n){
+    if(MIR.on)return gC.apply(this,arguments);
+    GW.chest=[];try{return gC.apply(this,arguments)}finally{const l=GW.chest;GW.chest=null;if(l&&l.length)gwEv('chest',{items:l.slice(0,5),more:Math.max(0,l.length-5)})}};
+  const sN=mirSnap;mirSnap=function(full){if(!mirSendOk())return null;return sN.apply(this,arguments)};
+}
+function gwEv(k,d){if(!G||MIR.on)return;GW.ev.push({s:++GW.evN,k,d,tau:G.time,left:3});(GW.mine=GW.mine||[]).push({s:GW.evN,k,d,at:Date.now()});if(GW.mine.length>60)GW.mine.shift();if(GW.ev.length>40)GW.ev.splice(0,GW.ev.length-40)}
+// which gems are new, taken or gone since the last update: called from mirSnap for every packet
+function gwGems(){
+  const p=G.p,cur=new Map(),now=performance.now(),fresh=now-(GW.at||0)>2000;GW.at=now;   // first update after a gap: the full gem list covers it
+  if(fresh){GW.last=new Map();GW.gx=[];GW.gr=[];GW.gn=[];GW.full=0}
+  for(const g of G.gm){if(g.dead)continue;if(!g._g){g._g=++GW.id;if(GW.id>16000000)GW.id=8000000;g._n=1}
+    if(g._n){g._n=0;if(!fresh)GW.gn.push({id:g._g,x:clamp(Math.round((g.x-p.x)*16),-2047,2047),z:clamp(Math.round((g.z-p.z)*16),-2047,2047),c:g.c|0,left:3})}
+    cur.set(g._g,g)}
+  for(const [id,g] of GW.last)if(!cur.has(id)){const near=Math.hypot(g.x-p.x,g.z-p.z)<4;(g.home||near?GW.gx:GW.gr).push({id,left:3})}
+  GW.last=cur;
+  const take=a=>{const out=[];for(const o of a){out.push(o);o.left--}return out};
+  const gx=take(GW.gx).map(o=>o.id),gr=take(GW.gr).map(o=>o.id),gn=take(GW.gn).map(o=>[o.id,o.x,o.z,o.c]);
+  GW.gx=GW.gx.filter(o=>o.left>0);GW.gr=GW.gr.filter(o=>o.left>0);GW.gn=GW.gn.filter(o=>o.left>0);
+  if(GW.gx.length>600)GW.gx.splice(0,GW.gx.length-600);if(GW.gr.length>600)GW.gr.splice(0,GW.gr.length-600);if(GW.gn.length>900)GW.gn.splice(0,GW.gn.length-900);
+  return {gx,gr,gn}}
+function mirExtra(st,full){
+  try{const s=svNow();if(s)st.sv=s;
+    const {gx,gr,gn}=gwGems();if(gx.length)st.gx=gx;if(gr.length)st.gr=gr;if(gn.length)st.gn=gn;
+    if(GW.ev.length){st.ev=GW.ev.map(e=>[e.s,e.k,e.d,mr2(e.tau)]);for(const e of GW.ev)e.left--;GW.ev=GW.ev.filter(e=>e.left>0)}
+    if(full&&(++GW.full%5===1))st.gl=1}catch(e){}}
+// the whole gem list, on every fifth full packet: count, then per gem the id (a step from the one before), place, colour+home
+function mirTailX(full){
+  if(!full||GW.full%5!==1)return null;
+  const p=G.p,gs=[];for(const g of G.gm){if(g.dead||!g._g)continue;if(Math.abs(g.x-p.x)>127||Math.abs(g.z-p.z)>127)continue;gs.push(g)}
+  gs.sort((a,b)=>a._g-b._g);const n=Math.min(gs.length,4000),u8=new Uint8Array(3+n*8);u8[0]=3;u8[1]=n>>8;u8[2]=n&255;let o=3,last=0;
+  for(let i=0;i<n;i++){const g=gs[i],id=g._g,d=id-last;last=id;
+    if(d>0&&d<128)u8[o++]=d;else if(d>0&&d<16384){u8[o++]=128|d>>8;u8[o++]=d&255}else{u8[o++]=0;u8[o++]=id>>>16&255;u8[o++]=id>>>8&255;u8[o++]=id&255}
+    mirPos(u8,o,g.x-p.x,g.z-p.z);o+=3;u8[o++]=(g.c&3)|(g.home?4:0)}
+  return u8.subarray(0,o)}
+
+/* ---------- the watcher's phone ---------- */
+function gwFind(id){for(const g of G.gm)if(g._g===id&&!g.dead)return g;return null}
+function gwMake(id,x,z,c,home){if(GW.taken.has(id)||GW.gone.has(id))return null;GW.mk=id;try{dropGem(x,z,GWV[c&3]||1)}catch(e){}finally{GW.mk=0}
+  const g=G.gm[G.gm.length-1];if(g&&g._g===id){g.home=!!home;return g}return null}
+function gwList(buf,st){
+  const u8=new Uint8Array(buf,buf.byteLength-st.gb,st.gb);if(u8[0]!==3)return;
+  const n=u8[1]<<8|u8[2],px=st.p.x,pz=st.p.z,seen=new Map();let o=3,id=0;
+  for(let i=0;i<n;i++){const a=u8[o++];if(a===0){id=u8[o]<<16|u8[o+1]<<8|u8[o+2];o+=3}else if(a&128)id+=(a&127)<<8|u8[o++];else id+=a;
+    const xx=u8[o]<<4|u8[o+1]>>4,zz=(u8[o+1]&15)<<8|u8[o+2];o+=3;const f=u8[o++];seen.set(id,[px+(xx-2048)/16,pz+(zz-2048)/16,f&3,!!(f&4)])}
+  for(const g of G.gm){if(g.dead)continue;const s=g._g?seen.get(g._g):null;
+    if(!s){if(G.time-(g._b||0)>.5)g.dead=true;continue}
+    seen.delete(g._g);if(s[3])g.home=true;if(!g.home&&Math.hypot(g.x-s[0],g.z-s[1])>2){g.x=s[0];g.z=s[1];g.vy=0;g.vx=g.vz=0;g.y=.9}}
+  for(const [i,s] of seen)gwMake(i,s[0],s[1],s[2],s[3])}
+function gwPlay(e){                                        // one note from the player's phone, played once
+  if(GW.played.has(e[0]))return;GW.played.add(e[0]);if(GW.played.size>400)GW.played=new Set([...GW.played].slice(-200));
+  const k=e[1],d=e[2]||{};
+  if(k==='pk'){if(['heal','magnet','bomb','power','shield','slow'].includes(d.k)){GW.play=1;try{usePk({kind:d.k,n:1})}catch(er){}finally{GW.play=0}}}
+  else if(k==='pick')gwBox({items:[d],evo:d.kind==='evo',lvl:d.lvl});
+  else if(k==='chest')gwBox({items:d.items||[],more:d.more||0,evo:(d.items||[]).some(i=>i.kind==='evo'),chest:1})}
+function gwDue(){                                          // notes and gem news whose moment has come on the watcher's copy
+  const M=MIR,now=M.lt+1e-6,hold=M.lastMode!=='g3';
+  for(let i=0;i<GW.pend.length;){const x=GW.pend[i];if(x.tau>now&&!hold){i++;continue}GW.pend.splice(i,1);
+    if(x.ev)gwPlay(x.ev);
+    if(x.gx)for(const id of x.gx){if(GW.taken.has(id))continue;GW.taken.set(id,performance.now());const g=gwFind(id);if(g){g.home=true;g._x=M.lt+1.2}}
+    if(x.gr)for(const id of x.gr){if(GW.gone.has(id))continue;GW.gone.set(id,performance.now());const g=gwFind(id);if(g)g.dead=true}
+    if(x.gn)for(const [id,dx,dz,c] of x.gn)if(!gwFind(id))gwMake(id,x.px+dx/16,x.pz+dz/16,c,false)}
+  for(const g of G.gm)if(g._x&&M.lt>g._x)g.dead=true;      // still there 1.2 s after the real player took it: gone
+  if(GW.taken.size>3000||GW.gone.size>3000){const t=performance.now()-8000;for(const m of [GW.taken,GW.gone])for(const [id,at] of m)if(at<t)m.delete(id)}}
+{
+  const fd=mirFeed;mirFeed=function(buf){
+    const M=MIR;if(!M.on)return;let st=null;
+    try{const dv=new DataView(buf),jl=dv.getUint32(0);st=JSON.parse(M.dec.decode(new Uint8Array(buf,4,jl)))}catch(e){}
+    const r=fd.apply(this,arguments);
+    if(st&&st.v===MIRV){
+      if(st.ev||st.gx||st.gr||st.gn)GW.pend.push({tau:st.tau,ev:null,gx:st.gx,gr:st.gr,gn:st.gn,px:st.p.x,pz:st.p.z});
+      if(st.ev)for(const e of st.ev)if(!GW.played.has(e[0])&&!GW.pend.some(x=>x.ev&&x.ev[0]===e[0]))GW.pend.push({tau:e[3],ev:e});
+      if(GW.pend.length>300)GW.pend.splice(0,GW.pend.length-300);
+      gwJitter()}
+    return r};
+  const ap=mirApply;mirApply=function(rec,first){
+    const r=ap.apply(this,arguments),st=rec.st;
+    try{if(first){GW.pend=GW.pend.filter(x=>x.ev||x.tau>st.tau);for(const g of G.gm)if(!g._g)g.dead=true}
+      if(st.gl&&st.gb&&rec.en)gwList(rec.en.buffer,st);
+      if(st.sv&&st.m==='g3'){const s=svNow();if(s){const d=(s-st.sv)/1000;if(d>-1&&d<10){GW.delN++;GW.del+=(d-GW.del)*(GW.delN<5?.5:.12)}}}}catch(e){MIR.err++}
+    return r};
+  const fr=mirFrame;mirFrame=function(rdt){
+    const M=MIR;M.buf+=clamp(GW.target-M.buf,-.05*rdt,.05*rdt);   // the cushion moves at most 0.05 s per second
+    const r=fr.apply(this,arguments);try{gwDue();gwBoxTick()}catch(e){}GW.lastMode=M.lastMode;return r};
+  const op=mirOpen;mirOpen=function(){
+    const r=op.apply(this,arguments);
+    if(r){Object.assign(GW,{pend:[],played:new Set(),taken:new Map(),gone:new Map(),del:0,delN:0,jit:0,target:.2,box:[],boxT:0});MIR.buf=.2;gwBoxEl()}
+    return r};
+  const cl=mirClose;mirClose=function(){const r=cl.apply(this,arguments);const b=document.getElementById('gwBox');if(b)b.remove();return r};
+}
+// how bumpy the connection is: the spread of arrival times against the game's own clock, over the last few updates
+function gwJitter(){
+  const R=MIR.ring;if(R.length<6)return;const r=clamp(MIR.r,.15,1.3),e=R.map(([tau,at])=>at/1000-tau/r),m=e.reduce((a,b)=>a+b,0)/e.length;
+  GW.jit=Math.sqrt(e.reduce((a,b)=>a+(b-m)*(b-m),0)/e.length);GW.target=clamp(.06+2.5*GW.jit,.10,.30)}
+/* the small "what they picked" box: top centre under the health bar, 3 s each, one after another */
+function gwBoxEl(){let b=document.getElementById('gwBox');if(!b){b=document.createElement('div');b.id='gwBox';b.hidden=true;
+  b.style.cssText='position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 128px);transform:translateX(-50%);z-index:75;max-width:min(86vw,340px);padding:8px 14px;border-radius:12px;background:rgba(14,10,30,.82);border:1px solid rgba(236,230,247,.28);color:#ece6f7;font:600 14px/1.35 var(--hud,system-ui);text-align:center;pointer-events:none;transition:opacity .25s;box-shadow:0 4px 18px rgba(0,0,0,.4)';
+  document.body.appendChild(b)}return b}
+function gwBox(o){GW.box.push(o);if(GW.box.length>16)GW.box.shift()}
+function gwBoxTick(){
+  const b=document.getElementById('gwBox');if(!b)return;const now=performance.now();
+  if(GW.boxT&&now<GW.boxT)return;
+  if(GW.boxT){GW.boxT=0;b.style.opacity=0;setTimeout(()=>{if(!GW.boxT)b.hidden=true},260);return}
+  const o=GW.box.shift();if(!o)return;
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const it=i=>`${esc(i.g)} ${esc(i.kind==='evo'?'Evolved: '+i.n:i.n)}${i.kind!=='evo'&&i.tag?' · '+esc(/^LV /.test(i.tag)?'level '+i.tag.slice(3):i.tag==='NEW!'?'new':i.tag.toLowerCase()):''}`;
+  b.innerHTML=o.chest?`<div style="font-size:12px;opacity:.75;letter-spacing:.06em">TREASURE</div>${o.items.map(it).join('<br>')}${o.more?`<br>+${o.more} more`:''}`:`${o.lvl?`<span style="opacity:.7">Level ${o.lvl} · </span>`:''}${it(o.items[0])}`;
+  b.style.borderColor=o.evo?'#ffd24a':'rgba(236,230,247,.28)';b.style.boxShadow=o.evo?'0 0 0 1px #ffd24a,0 0 18px rgba(255,210,74,.45)':'0 4px 18px rgba(0,0,0,.4)';
+  const dur=GW.box.length?Math.max(1200,3000-450*GW.box.length):3000;   // 3 s each; quicker while more are waiting, so a burst of level-ups never falls behind
+  b.hidden=false;b.style.opacity=1;GW.boxT=now+dur;GW.shown=(GW.shown||0)+1;(GW.log=GW.log||[]).push({at:Date.now(),dur,text:b.textContent});if(GW.log.length>60)GW.log.shift()}
+// test hook and the watch bar's readout
+window.EH_GW=()=>({delay:+GW.del.toFixed(3),delN:GW.delN,buf:+MIR.buf.toFixed(3),target:+GW.target.toFixed(3),jit:+GW.jit.toFixed(4),
+  gems:G?G.gm.filter(g=>!g.dead).length:0,loose:G?G.gm.filter(g=>!g.dead&&!g.home).length:0,pend:GW.pend.length,played:GW.played.size,boxes:GW.shown||0,queue:GW.box.length+(GW.boxT?1:0),log:(GW.log||[]).slice(-20),mine:(GW.mine||[]).slice(-20),evN:GW.evN});
+if(location.hostname==='127.0.0.1')window.EH_GWT={xp:()=>{if(G)G.xp+=G.need},chest:n=>{if(G)G.openChest=n||1},near:k=>{if(G)dropPk(G.p.x+1.2,G.p.z,k||'magnet')},
+  gems:()=>G?G.gm.filter(g=>!g.dead).length:0,loose:()=>G?G.gm.filter(g=>!g.dead&&!g.home).length:0};
+
+/* ---- Boss duels (Job D, 2026-11-29; made ready for the normal game 2026-11-30, when Nathan asked for the duels to go live).
+   Two builds use this file. The normal game: one switch on the title screen (duels on / off), the real best time, the real
+   leaderboard. The private try-out (assemble-try.py sets window.EH_DUEL_TRY and writes the try-out marker word into its
+   build, which the publish script refuses): two more switches for trying things, its own best time, no leaderboard.
+   Nathan: "duels first", "it's gradius in the style that you are in a 2d space as well, trying to fight this thing",
+   "do you have good cosmic horror art for it" -> the game's own cosmic-horror pictures (horror-art.js). Original bosses and
+   patterns; nothing from Gradius or any other game.
+   A duel is a flat 2D fight: you on one side, one huge horror on the other, stars streaming past. Held upright the boss is
+   at the top; held sideways it's on the right. The boss fires in volleys (weak spots shut, nothing hurts it), then its weak
+   spots open for a few seconds. 45 s: beat it for the usual shower of gems, a big chest and a heart; run out the clock and
+   it leaves with no prize. The run's clock keeps going.
+   Getting there and back (Nathan: "figure this out - how do we go from the regular game to a 2d gradius style game and
+   then back again"):  sweep (a shockwave clears the crowd, the normal game still running) -> fold (the 3D picture is
+   squeezed into one line of light) -> unfold (the line opens as the flat field) -> in (the boss slides in) -> the fight ->
+   dying / leaving -> foldout -> unfoldout (the 3D world opens again where you left it, crowd pushed back, 2 s unhurtable).
+   After his first try (2026-11-29, relayed by nathan-67):
+   - "the weapons i have should transfer to the gradius style game": every weapon you own fires its own 2D version, at its
+     level, with its evolution, overcharge, Might, Haste and Reach (W2 and duelWeapons below).
+   - "keep the monster hard": the boss's health is counted in seconds of your own build's full fire (duelDps), so a strong
+     build doesn't shorten the fight; its volleys get thicker with every duel and with every guard weapon you carry.
+   - "they should happen more often, every 2 minutes or so for now": the first duel comes with the first boss; the next is
+     due 2 minutes after the last one began (G._dNext). A boss that arrives within 30 s of that becomes the duel; if none
+     does, the duel brings its own WARNING. None starts after 4:45 until you are beyond the singularity.
+   The normal game is frozen during the fight. Everything is plain numbers on G.duel: no timers, no closures kept. ---- */
+const DUEL_KINDS=[
+  {n:'THE WATCHER',art:'watcher',spots:[[.36,.30],[.62,.40],[.44,.58]],col:'#ff8aa0',T:7},
+  {n:'THE VOIDMAW',art:'voidmaw',spots:[[.50,.54]],col:'#ff8a30',T:8},
+  {n:'THE ELDER',art:'elder',spots:[[.40,.39],[.60,.39]],col:'#ffd23a',T:9}];
+const DUEL_EVERY=120;
+const dGet=(k,d)=>{try{const v=localStorage.getItem(k);return v===null?d:v}catch(e){return d}},dSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const DUEL_TRY=!!window.EH_DUEL_TRY,DK=DUEL_TRY?'eh-try-':'eh-';          // the try-out keeps its own settings, apart from the normal game's
+const DU={on:dGet(DK+'duel','on')!=='off',first:DUEL_TRY?(+dGet('eh-try-first','0')||0)%3:0,quick:DUEL_TRY&&dGet('eh-try-quick','off')==='on',cv:null,cx:null,line:null,img:{},stars:[],log:[],last:0,live:false};
+const dMir=()=>typeof MIR!=='undefined'&&MIR.on;
+function duelArt(k){if(DU.img[k])return DU.img[k];const i=new Image();try{i.src=(typeof HART!=='undefined'&&HART[k])||''}catch(e){}return DU.img[k]=i}
+function duelCanvas(){
+  if(DU.cv)return DU.cv;const c=document.createElement('canvas');c.id='duelCv';c.hidden=true;
+  // above the game's two canvases, below the HUD. Touches pass through to the game's own canvas, which runs the thumb stick.
+  c.style.cssText='position:fixed;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;background:#05040a';document.body.appendChild(c);
+  const l=document.createElement('div');l.id='duelLine';l.style.cssText='position:fixed;left:0;right:0;top:50%;height:4px;margin-top:-2px;z-index:2;pointer-events:none;opacity:0;background:#fff;box-shadow:0 0 18px 6px rgba(190,170,255,.9),0 0 60px 18px rgba(140,110,255,.5)';document.body.appendChild(l);
+  DU.cv=c;DU.cx=c.getContext('2d');DU.line=l;return c}
+const duelSq=(els,k,bright)=>{for(const el of els){el.style.transformOrigin='50% 50%';el.style.transform=k>=1?'':'scaleY('+Math.max(.004,k)+')';if(el!==DU.cv)el.style.filter=k>=1?'':'brightness('+(1+bright*(1-k))+')'}};
+function duelReset(){duelCanvas();duelSq([gcv,cv,DU.cv],1,0);DU.cv.hidden=true;DU.line.style.opacity=0;DU.live=false}
+/* the field: u runs from your side (0) to the boss's side (100); v runs across. Upright phones: boss at the top. It sits
+   below the top of the HUD (the boss's health bar) and above the line of text at the bottom. */
+function duelFit(){
+  const c=duelCanvas(),dpr=Math.min(2,devicePixelRatio||1),w=innerWidth,h=innerHeight,D=G.duel;
+  if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}
+  const port=h>w;let top=port?150:118;try{const r=$('g3boss').getBoundingClientRect();if(r.bottom>40&&r.bottom<h*.5)top=r.bottom+8}catch(e){}
+  const bot=port?58:36;D.port=port;D.top=top;D.bot=bot;D.dpr=dpr;D.w=w;D.h=h;
+  if(port){D.s=(h-top-bot)/100;D.V=w/D.s}else{D.s=w/100;D.V=(h-top-bot)/D.s}
+  D.bs=Math.min(32,D.V*.8)}
+const duelXY=(D,u,v)=>D.port?[v*D.s,D.h-D.bot-u*D.s]:[u*D.s,D.top+v*D.s];
+/* ---------- your weapons, in 2D ----------
+   Every weapon you own comes along at its level. p is what a weapon is worth: damage a second at level 1 when everything
+   lands. Each level adds half of that, an evolution multiplies it by 1.6, and Might, Haste, overcharge and Overdrive count as
+   in the normal game. cd: seconds between volleys. The damage of one hit is worked out from that, so more streams or more
+   rockets means the same total split over more hits, and the boss's health can be counted in "seconds of your full fire".
+   Straight ones (blaster, prism, lance, boomerang, mine, flare) must be lined up with a weak spot. Hunters find a weak spot
+   by themselves (rocket, lightning, orbital, meteor, tesla, comet, drone). Guards protect you from its shots (moons, force
+   field, frost, gravity wave, little hole, plasma pools). */
+const W2N=[1,2,2,3,5];
+const W2={gun:{p:6,cd:.17},prism:{p:5,cd:.55},lance:{p:6,cd:1.5},boom:{p:5,cd:1.5},mine:{p:5,cd:1.8},flare:{p:8,cd:0,half:1},
+  rocket:{p:5,cd:1.3,auto:1},arc:{p:5,cd:1,auto:1},orbital:{p:6,cd:2.5,auto:1},meteor:{p:5,cd:1.4,auto:1},tesla:{p:4,cd:0,auto:1},comet:{p:4,cd:0,auto:1},drone:{p:4,cd:.3,auto:1}};
+const W2DEF=['moons','field','frost','wave','hole','fire'];
+const wLv=k=>Math.min(G.w[k]|0,5),wEvo=k=>!!(G.evo&&G.evo[k]);
+const wP=k=>{const W=W2[k],l=wLv(k);return W&&l?W.p*(1+.5*(l-1))*(wEvo(k)?1.6:1)*(G.dmgMul||1)*WM(k):0};      // what weapon k is worth now, damage a second
+// what your whole build can do in one second when everything lands (the boss's health is counted in these), and how much of it aims itself
+function duelDps(){
+  let s=0,a=0;const cd=G.cdMul||1;
+  for(const k in W2){const P=wP(k)*(W2[k].half?.5:1)/(W2[k].cd?cd:1);s+=P;if(W2[k].auto)a+=P}
+  return {all:Math.max(s,3),auto:s>0?a/s:0}}
+const dSpot=(D,i)=>{const s=DUEL_KINDS[D.k].spots[i],bs=D.bs;return D.port?[D.bu+(.5-s[1])*bs,D.bv+(s[0]-.5)*bs]:[D.bu+(s[0]-.5)*bs,D.bv+(s[1]-.5)*bs]};
+const dLane=(D,v,tol)=>{const n=DUEL_KINDS[D.k].spots.length;for(let i=0;i<n;i++)if(Math.abs(dSpot(D,i)[1]-v)<tol)return i;return -1};   // the weak spot a straight shot along v would hit
+function dHit(D,d,u,v,quiet){
+  if(D.ph==='in')return false;
+  if(D.open){D.hp-=d;D.dealt+=d;D.hitF=.06;if(!quiet&&Math.random()<.06)sfx('hit');return true}
+  D.blocked+=d;if(Math.random()<(quiet?.03:.2)&&D.spark.length<30)D.spark.push({u,v,t:.25});return false}
+function duelWeapons(D,dt){
+  const od=G.od>0,cd=(G.cdMul||1)*(od?.5:1),ar=G.area||1,T=D.wt,ns=DUEL_KINDS[D.k].spots.length,bf=D.bu-D.bs*.3;      // bf: the boss's front
+  const tick=(k,per,f)=>{T[k]=(T[k]===undefined?(f===undefined?per*Math.random():f):T[k])-dt;if(T[k]<=0){T[k]=Math.max(0,T[k]+per);return true}return false};
+  const spot=()=>dSpot(D,Math.random()*ns|0),eat=b=>{b.dead=true;D.saved++},near=(b,u,v,r)=>!b.dead&&Math.hypot(b.u-u,b.v-v)<r;
+  for(const k in G.w){const l=wLv(k);if(!l)continue;const W=W2[k],e=wEvo(k),P=wP(k)*(od?2:1);      // P: the damage a second this weapon is worth
+    // ---- straight ones: line up with a weak spot ----
+    if(k==='gun'){const n=W2N[l-1],per=l>=3?.14:.17,d=P*per/n;if(tick(k,per*cd))for(let i=0;i<n;i++)D.proj.push({k,u:D.pu+3,v:D.pv+(i-(n-1)/2)*1.3,du:110,dv:0,d});
+      if(e&&tick('gunE',cd))for(let i=-3;i<=3;i++)if(i)D.proj.push({k,u:D.pu+3,v:D.pv,du:105*Math.cos(i*.16),dv:105*Math.sin(i*.16),d})}       // Starburst
+    else if(k==='prism'){if(tick(k,W.cd*cd)){const m=(e?4:2)+Math.ceil(l/2),d=P*W.cd/Math.min(m,3);for(let i=0;i<m;i++){const a=(i-(m-1)/2)*.05;D.proj.push({k,u:D.pu+3,v:D.pv,du:95*Math.cos(a),dv:95*Math.sin(a),d,h:e?i*47%360:-1})}}}
+    else if(k==='lance'){const lined=dLane(D,D.pv,2.8*ar)>=0;
+      if(e){D.fx.push({ty:'beam',u:D.pu,v:D.pv,t:.05,T:.05,col:'255,226,122',w:2.2*ar});if(lined)dHit(D,P/cd*dt,bf,D.pv,1)}                      // Death Ray: never stops
+      else if(tick(k,W.cd*cd)){D.fx.push({ty:'beam',u:D.pu,v:D.pv,t:.25,T:.25,col:'255,242,176',w:2.4*ar});if(lined)dHit(D,P*W.cd,bf,D.pv);sfx('shot')}}
+    else if(k==='boom'){if(tick(k,W.cd*cd))D.proj.push({k,g:'🪃',u:D.pu+3,v:D.pv,du:125,dv:0,ddu:-105,d:P*W.cd/2,pierce:1,hm:0,life:3.4})}      // hits on the way out and on the way back
+    else if(k==='mine'){if(tick(k,W.cd*cd))D.proj.push({k,g:'💣',u:D.pu+2,v:D.pv,du:32,dv:0,d:P*W.cd,mine:(e?10:6)*ar,life:5})}
+    else if(k==='flare'){const R=(e?46:38)*ar;D.flareR=R;if(bf-D.pu<R&&dLane(D,D.pv,4*ar)>=0)dHit(D,P*dt,bf,D.pv,1);                         // short range: it burns when you dare to get close
+      if(e)for(const b of D.shots)if(near(b,D.pu,D.pv,7*ar)&&Math.random()<dt*4)eat(b)}
+    // ---- hunters: they find a weak spot by themselves ----
+    else if(k==='rocket'){const n=W2N[l-1];if(tick(k,W.cd*cd)){for(let i=0;i<n;i++)D.proj.push({k,g:'🚀',u:D.pu+2,v:D.pv+(i-(n-1)/2)*3,du:40,dv:(i-(n-1)/2)*22,d:P*W.cd/n,home:Math.random()*ns|0,steer:1,life:4});sfx('rocket')}}
+    else if(k==='arc'){const n=e?3:l>=3?2:1;if(tick(k,W.cd*cd)){for(let i=0;i<n;i++){const s=spot();D.fx.push({ty:'zap',u:D.pu,v:D.pv,u2:s[0],v2:s[1],t:.16,T:.16,col:'150,220,255'});dHit(D,P*W.cd/n,s[0],s[1])}if(Math.random()<.4)sfx('lightning')}}
+    else if(k==='orbital'){if(e){const s=dSpot(D,0);D.fx.push({ty:'strike',u:s[0],v:s[1],t:.05,T:.05});dHit(D,P/cd*dt,s[0],s[1],1)}             // Kill Satellite: a nonstop laser
+      else if(tick(k,W.cd*cd)){const s=spot();D.fx.push({ty:'strike',u:s[0],v:s[1],t:.4,T:.4});dHit(D,P*W.cd,s[0],s[1]);sfx('boom')}}
+    else if(k==='meteor'){const n=1+(l>=3)+(l>=5)+(e?2:0);if(tick(k,W.cd*cd))for(let i=0;i<n;i++){const s=spot();D.met.push({u:s[0]+rand(-3,3),v:s[1]+rand(-3,3),t:.6,d:P*W.cd/n,r:(e?6.5:4.8)*ar})}}
+    else if(k==='tesla'){const m=e?4:2;if(tick(k,3.5,0)){D.tw.push({u:D.pu,v:D.pv,life:12,z:0});if(D.tw.length>m)D.tw.shift()}
+      for(const t of D.tw){t.life-=dt;t.z-=dt;if(t.z>0)continue;t.z=.5;const s=spot();D.fx.push({ty:'zap',u:t.u,v:t.v,u2:s[0],v2:s[1],t:.12,T:.12,col:'200,150,255'});dHit(D,P*.5/m,s[0],s[1])}
+      D.tw=D.tw.filter(t=>t.life>0)}
+    else if(k==='comet'){const n=e?3:l>=4?2:1,at=c=>{const a=Math.atan2(D.bv+rand(-.35,.35)*D.bs-c.v,bf-c.u);c.du=62*Math.cos(a);c.dv=62*Math.sin(a);return c};
+      while(D.cm.length<n)D.cm.push(at({u:D.pu,v:D.pv,du:0,dv:0}));
+      for(const c of D.cm){c.u+=c.du*dt;c.v+=c.dv*dt;if(c.v<2&&c.dv<0)c.dv=-c.dv;if(c.v>D.V-2&&c.dv>0)c.dv=-c.dv;
+        if(c.u<2&&c.du<0)at(c);                                                                                                                  // off your wall: straight back at the boss
+        else if(c.du>0&&(c.u>98||(c.u>=bf&&Math.abs(c.v-D.bv)<D.bs*.5))){const hit=c.u<=98,a=rand(-.7,.7);c.du=-62*Math.cos(a);c.dv=62*Math.sin(a);  // off the boss: it scatters
+          if(hit){dHit(D,P/(n*.38),c.u,c.v);D.fx.push({ty:e?'ring':'pop',u:c.u,v:c.v,R:5,t:.25,T:.25,col:'255,170,90'})}}}}
+    else if(k==='drone'){const n=l>=4?2:1;for(let i=0;i<n;i++){const d=D.dr[i]||(D.dr[i]={u:D.pu,v:D.pv}),q=Math.min(1,dt*5);d.u+=(D.pu-3-d.u)*q;d.v+=(D.pv+(i?-7:7)-d.v)*q}
+      if(tick(k,W.cd*cd))for(let i=0;i<n;i++){const d=D.dr[i],j=(i+D.cyc)%ns,s=dSpot(D,j),a=Math.atan2(s[1]-d.v,s[0]-d.u);D.proj.push({k,u:d.u+2,v:d.v,du:100*Math.cos(a),dv:100*Math.sin(a),d:P*W.cd/n,home:j,life:2})}}
+    // ---- guards: they deal with its shots ----
+    else if(k==='moons'){const m=e?8:[1,2,3,4,6][l-1],R=(e?9:6)*ar;D.moA+=dt*(e?3.3:2.6);D.mo.length=m;                                          // each moon smashes one shot, then needs a moment
+      for(let i=0;i<m;i++){const a=D.moA+i/m*TAU,q=D.mo[i]||(D.mo[i]=[0,0,0]);q[0]=D.pu+Math.cos(a)*R;q[1]=D.pv+Math.sin(a)*R;q[2]-=dt;
+        if(q[2]<=0)for(const b of D.shots)if(near(b,q[0],q[1],1.9+b.r)){eat(b);q[2]=e?2:2.5;D.fx.push({ty:'pop',u:b.u,v:b.v,t:.2,T:.2});break}}}
+    else if(k==='field'){D.fR=5.5*ar;T.field=(T.field||0)-dt;if(T.field<=0)for(const b of D.shots)if(near(b,D.pu,D.pv,D.fR)){eat(b);T.field=Math.max(.5,2.2-.3*l);D.fx.push({ty:'pop',u:b.u,v:b.v,t:.2,T:.2});break}}
+    else if(k==='frost'){if(tick(k,5*cd)){const R=(16+2*l)*ar;D.fx.push({ty:'ring',u:D.pu,v:D.pv,R,t:.5,T:.5,col:'160,220,255'});for(const b of D.shots)if(near(b,D.pu,D.pv,R)){if(e)eat(b);else{b.slow=2.5;D.saved++}}sfx('pop')}}
+    else if(k==='wave'){if(tick(k,4.5*cd)){const R=(16+2*l)*ar;D.fx.push({ty:'ring',u:D.pu,v:D.pv,R,t:.5,T:.5,col:'180,138,255'});
+      for(const b of D.shots)if(near(b,D.pu,D.pv,R)){if(e)eat(b);else{const dx=b.u-D.pu,dy=b.v-D.pv,d=Math.hypot(dx,dy)||1,sp=Math.hypot(b.du,b.dv);b.du=dx/d*sp;b.dv=dy/d*sp;D.saved++}}sfx('pop')}}
+    else if(k==='hole'){if(tick(k,6*cd))D.hol.push({u:D.pu,v:D.pv,tu:Math.min(D.pu+28,64),life:e?4.5:2.5+.2*l,r:(e?9:5.5)*ar});
+      for(const h of D.hol){h.life-=dt;h.u+=(h.tu-h.u)*Math.min(1,dt*4);for(const b of D.shots){if(b.dead)continue;const d=Math.hypot(b.u-h.u,b.v-h.v)||1;if(d<h.r)eat(b);else if(d<h.r*2.2){b.du+=(h.u-b.u)/d*30*dt;b.dv+=(h.v-b.v)/d*30*dt}}}
+      D.hol=D.hol.filter(h=>h.life>0)}
+    else if(k==='fire'){if(tick(k,.8)){D.pool.push({u:D.pu+5,v:D.pv,life:2.4,r:3*ar,n:1+(l>=3)+(l>=5)});if(D.pool.length>8)D.pool.shift()}
+      for(const q of D.pool){q.life-=dt;for(const b of D.shots)if(q.n>0&&near(b,q.u,q.v,q.r+b.r)){eat(b);q.n--;if(q.n<=0)q.life=Math.min(q.life,.15)}}
+      D.pool=D.pool.filter(q=>q.life>0)}}
+  // what you fired
+  for(const s of D.proj){
+    if(s.home!==undefined){const t=dSpot(D,s.home),dx=t[0]-s.u,dy=t[1]-s.v,d=Math.hypot(dx,dy)||1;
+      if(s.steer){const q=Math.min(1,dt*5);s.du+=(dx/d*75-s.du)*q;s.dv+=(dy/d*75-s.dv)*q}
+      if(d<3||(!s.steer&&s.u>=t[0])){s.dead=true;dHit(D,s.d,s.u,s.v);if(s.steer)D.fx.push({ty:'pop',u:s.u,v:s.v,t:.25,T:.25})}}
+    if(s.ddu){s.du+=s.ddu*dt;if(s.u>102&&s.du>0)s.du=0}
+    s.u+=s.du*dt;s.v+=s.dv*dt;if(s.life!==undefined){s.life-=dt;if(s.life<=0)s.dead=true}
+    if(s.dead||s.home!==undefined)continue;
+    if(s.ddu&&s.du<0&&s.u<D.pu){s.dead=true;continue}                                   // the boomerang is back
+    if(s.mine){if(s.u>=bf&&Math.abs(s.v-D.bv)<D.bs*.5+s.mine){s.dead=true;D.fx.push({ty:'ring',u:s.u,v:s.v,R:s.mine,t:.3,T:.3,col:'255,170,90'});if(dLane(D,s.v,s.mine)>=0)dHit(D,s.d,s.u,s.v);else if(!D.open)D.blocked+=s.d}continue}
+    if(!(Math.abs(s.u-D.bu)<D.bs*.3+2&&Math.abs(s.v-D.bv)<D.bs*.45))continue;
+    if(s.pierce){const m=s.du>0?1:2;if(s.hm&m)continue;s.hm|=m}else s.dead=true;
+    if(dLane(D,s.v,2.8)>=0)dHit(D,s.d,s.u,s.v);else if(!D.open&&D.ph!=='in')D.blocked+=s.d}
+  D.proj=D.proj.filter(s=>!s.dead&&s.u<112&&s.u>-6&&s.v>-6&&s.v<D.V+6);if(D.proj.length>260)D.proj.splice(0,D.proj.length-260);
+  for(const m of D.met){m.t-=dt;if(m.t<=0){D.fx.push({ty:'ring',u:m.u,v:m.v,R:m.r,t:.3,T:.3,col:'255,140,60'});dHit(D,m.d,m.u,m.v)}}
+  D.met=D.met.filter(m=>m.t>0);
+  for(const f of D.fx)f.t-=dt;D.fx=D.fx.filter(f=>f.t>0);if(D.fx.length>70)D.fx.splice(0,D.fx.length-70)}
+/* ---------- start and end ---------- */
+function duelStart(){
+  const n=G._dn||0;G._dn=n+1;G._dW=0;G._dNext=G.t+DUEL_EVERY;const k=(DU.first+n)%3,K=DUEL_KINDS[k],round=Math.floor(n/3),dp=duelDps(),dps=dp.all;
+  // "keep the monster hard": its health is so many seconds of your own build's full fire, whatever you carry (a bit more
+  // when much of that fire aims itself), and its volleys are thicker for every guard weapon you bring and every duel so far
+  const hp=(K.T+round)*dps*(1+.35*dp.auto)*(DIF.bossHp||1),def=W2DEF.filter(w=>G.w[w]).length;
+  G.duel={k,n:K.n,num:n,int:Math.min(1.8,1+.1*n+.08*def),dps,auto:dp.auto,openT:0,saved:0,t:45,el:0,tt:0,ph:'sweep',phT:.55,open:false,hp,max:hp,bu:81,bv:0,pu:50,pv:0,shots:[],beams:[],boom:[],spark:[],cyc:0,
+    proj:[],fx:[],met:[],tw:[],cm:[],dr:[],mo:[],hol:[],pool:[],wt:{},moA:0,fR:0,flareR:0,
+    phs:['sweep'],blocked:0,dealt:0,spawnTry:0,maxShots:0,hurt:0,won:false,flash:0,shake:0,pull:0,hitF:0,fitT:0,en0:G.en.length};
+  const D=G.duel,p=G.p;duelFit();D.bv=D.pv=D.V/2;
+  DU.stars=[];for(let i=0;i<90;i++)DU.stars.push([Math.random()*100,Math.random(),.3+Math.random()*1.7]);
+  duelArt(K.art);G.eb=[];
+  flashAt(p.x,2,p.z,36,0xffffff,.5);burst(p.x,2,p.z,0xffffff,60,36);burst(p.x,2,p.z,0xb090ff,40,26);sfx('hole');G.shake=Math.max(G.shake||0,.6);
+  banner(K.n,'it is flattening space…','',2.4);
+  DU.log.push({at:Date.now(),k:K.n,start:+G.t.toFixed(2),dps:+dps.toFixed(1),hp:+hp.toFixed(0),int:+D.int.toFixed(2)})}
+function duelFinish(won,died){
+  const D=G.duel;if(!D)return;G.duel=null;duelReset();show('g3boss',false);G.boss=null;const p=G.p;
+  G._dW=0;G.bossT=Math.max(G.bossT||0,25);                                       // no normal boss for 25 s after a duel
+  if(!died){
+    for(const e of G.en){if(e.dead||e.boss!==undefined)continue;const dx=e.x-p.x,dz=e.z-p.z,d=Math.hypot(dx,dz)||1;if(d<26){e.x=p.x+dx/d*26;e.z=p.z+dz/d*26}}
+    G.inv=Math.max(G.inv||0,2);G.eb=[];
+    if(won){G.kills++;G.bossN++;sfx('bigboom');G.shake=1.2;G.flash=.5;for(let i=0;i<34;i++)dropGem(p.x+rand(-4,4),p.z+rand(-4,4),i%4?5:20,rand(16,26));
+      dropPk(p.x+5,p.z,'chest',5);dropPk(p.x-5,p.z,'heal');banner(D.n+' DESTROYED','grab the treasure','gold',2.4)}
+    else banner(D.n+' ESCAPED','no prize this time','',2.2)}
+  DU.log.push({at:Date.now(),k:D.n,won:!!won,died:!!died,end:+G.t.toFixed(2),el:+D.el.toFixed(2),tt:+D.tt.toFixed(2),blocked:+D.blocked.toFixed(1),dealt:+D.dealt.toFixed(1),maxShots:D.maxShots,spawnTry:D.spawnTry,
+    enIn:D.en0,enOut:G.en.length,prize:!!won,next:+G._dNext.toFixed(1),openT:+D.openT.toFixed(2),eff:+(D.dealt/Math.max(1,D.dps*D.openT)).toFixed(2),saved:D.saved,hurt:D.hurt,phs:D.phs.join('>')});
+  last=performance.now()}
+/* ---------- the sweep: the normal game is still running; the crowd is thrown outward ---------- */
+function duelSweep(D,dt){
+  const p=G.p;D.tt+=dt;D.phT-=dt;G.eb=[];
+  for(const e of G.en){if(e.dead||e.boss!==undefined)continue;const dx=e.x-p.x,dz=e.z-p.z,d=Math.hypot(dx,dz)||1;if(d<38){const k=Math.min(38-d,120*dt);e.x+=dx/d*k;e.z+=dz/d*k}}
+  if(D.phT<=0){D.ph='fold';D.phT=.45;sfx('power')}}
+/* ---------- the boss's attacks (speeds in field units a second; you move at 46, the field is 100 long).
+   D.int (1 to 1.8) makes every volley thicker: it grows with each duel and with each protective weapon you carry. ---------- */
+function dShot(D,u,v,a,sp,r){if(D.shots.length>=120)return;sp=Math.min(sp*(1+.25*(D.int-1)),26);D.shots.push({u,v,du:Math.cos(a)*sp,dv:Math.sin(a)*sp,r:r||1.1,life:8})}
+const aimAt=D=>Math.atan2(D.pv-D.bv,D.pu-D.bu);
+function duelVolley(D){
+  const k=D.k,c=D.cyc++,I=D.int;D.ph='volley';D.open=false;D.phT=4.2;D.vq=[];
+  const at=(t,f)=>D.vq.push([t,f]);
+  if(k===0){                                                // the Watcher: rings with a gap to find, then aimed fans
+    for(let i=0;i<3;i++)at(.3+i*1.1,()=>{const gap=aimAt(D)+(Math.random()<.5?-1:1)*rand(.25,.5),n=Math.round(34*Math.min(1.3,I));for(let j=0;j<n;j++){const a=j/n*TAU;if(Math.abs(((a-gap+Math.PI*3)%TAU)-Math.PI)<.24)continue;dShot(D,D.bu,D.bv,a,13)}sfx('shot')});
+    const f=2+Math.round((I-1)*2.5);for(let i=0;i<2;i++)at(.85+i*1.1,()=>{const a0=aimAt(D);for(let j=-f;j<=f;j++)dShot(D,D.bu,D.bv,a0+j*.2,17,.9)})}
+  else if(k===1){                                           // the Voidmaw: a spiral, a pull toward the mouth, then a beam from the mouth
+    const arms=I>1.35?4:3;for(let i=0;i<22;i++)at(.2+i*.12,()=>{const a=D.cyc*1.3+i*.55;for(let j=0;j<arms;j++)dShot(D,D.bu,D.bv,a+j*TAU/arms,12)});
+    at(.2,()=>{D.pull=2.8});
+    at(2.9,()=>{D.beams.push({u:D.bu,v:D.bv,a:aimAt(D),warn:.8,fire:.4,w:3.2*Math.min(1.4,I),hit:false});sfx('fire')});
+    if(I>1.5)at(3.5,()=>{D.beams.push({u:D.bu,v:D.bv,a:aimAt(D),warn:.6,fire:.4,w:3.2,hit:false})})}
+  else{                                                     // the Elder: tentacle lanes across the field (warning first), then a wide fan
+    const lanes=I>1.45?(c%2?[.2,.4,.6,.85]:[.12,.35,.62,.8]):(c%2?[.25,.55,.85]:[.15,.45,.75]);
+    lanes.forEach((f,i)=>at(.2+i*(2.7/lanes.length),()=>{D.beams.push({lane:1,v:f*D.V+rand(-2,2),warn:.8,fire:.5,w:Math.min(5.5,D.V*.14),hit:false});sfx('siren')}));
+    const f=4+Math.round((I-1)*3);at(3.0,()=>{const a0=aimAt(D);for(let j=-f;j<=f;j++)dShot(D,D.bu,D.bv,a0+j*.16,14,1.2);sfx('boom')})}}
+function duelOpen(D){D.ph='open';D.open=true;D.phT=3.2;D.vq=[];sfx('power');D.flash=.25}
+/* ---------- one step of the duel ---------- */
+function duelStep(dt){
+  const D=G.duel,p=G.p;if(!D)return;
+  if(G.dead){duelFinish(false,true);return}
+  if(D.phs[D.phs.length-1]!==D.ph)D.phs.push(D.ph);
+  D.fitT-=dt;if(D.fitT<=0){D.fitT=.5;duelFit()}
+  G.t+=dt;G.time+=dt;                                         // the run's clock keeps going
+  if(G.inv>0)G.inv-=dt;if(G.hurtT>0)G.hurtT-=dt;if(G.banT>0){G.banT-=dt;if(G.banT<=0)g3ban.hidden=true}if(G.od>0)G.od-=dt;
+  D.flash=Math.max(0,D.flash-dt);D.shake=Math.max(0,D.shake-dt);if(D.hitF>0)D.hitF-=dt;
+  for(const s of D.spark)s.t-=dt;D.spark=D.spark.filter(s=>s.t>0);for(const s of D.boom)s.t-=dt;D.boom=D.boom.filter(s=>s.t>0);
+  D.phT-=dt;const K=DUEL_KINDS[D.k];
+  // ---- the way in and the way out ----
+  if(D.ph==='fold'){D.tt+=dt;const k=clamp(D.phT/.45,0,1);duelSq([gcv,cv],k*k,3);DU.line.style.opacity=1-k;
+    if(D.phT<=0){duelSq([gcv,cv],1,0);DU.cv.hidden=false;DU.live=true;duelSq([DU.cv],.004,0);D.ph='unfold';D.phT=.45;$('g3bn').textContent=K.n;show('g3boss',true);$('g3bh').style.width='100%';duelFit()}return}
+  if(D.ph==='unfold'){D.tt+=dt;const k=1-clamp(D.phT/.45,0,1);duelSq([DU.cv],k*k,0);DU.line.style.opacity=1-k;D.pu+=(16-D.pu)*Math.min(1,dt*5);
+    if(D.phT<=0){duelSq([DU.cv],1,0);DU.line.style.opacity=0;D.ph='in';D.phT=1.3;sfx('boss');banner(K.n,'dodge the volleys · hit the glowing weak spots','',2)}return}
+  if(D.ph==='dying'){D.tt+=dt;D.boomT=(D.boomT||0)-dt;if(D.boomT<=0){D.boomT=.11;D.boom.push({u:D.bu+rand(-.4,.4)*D.bs,v:D.bv+rand(-.4,.4)*D.bs,t:.45,r:rand(3,7)});D.shake=.35;sfx(Math.random()<.5?'boom':'pop')}
+    if(D.phT<=0){D.ph='foldout';D.phT=.4;D.flash=.6;sfx('bigboom')}return}
+  if(D.ph==='leaving'){D.tt+=dt;if(D.phT<=0){D.ph='foldout';D.phT=.4}return}
+  if(D.ph==='foldout'){D.tt+=dt;const k=clamp(D.phT/.4,0,1);duelSq([DU.cv],k*k,0);DU.line.style.opacity=1-k;
+    if(D.phT<=0){DU.cv.hidden=true;duelSq([DU.cv],1,0);duelSq([gcv,cv],.004,3);D.ph='unfoldout';D.phT=.4}return}
+  if(D.ph==='unfoldout'){D.tt+=dt;const k=1-clamp(D.phT/.4,0,1);duelSq([gcv,cv],k*k,3);DU.line.style.opacity=1-k;if(D.phT<=0)duelFinish(D.won,false);return}
+  // ---- the fight (the 45 s counts from here) ----
+  D.el+=dt;D.t-=dt;if(D.open)D.openT+=dt;
+  // you: one thumb, anywhere on your side
+  const inp=input();let du,dv;if(D.port){du=-inp.y;dv=inp.x}else{du=inp.x;dv=inp.y}
+  const sp=46*(1+.06*(G.ps.swift||0));
+  if(D.ph==='in'&&D.phT>.8)D.pu+=(16-D.pu)*Math.min(1,dt*5);
+  D.pu=clamp(D.pu+du*sp*dt,4,58);D.pv=clamp(D.pv+dv*sp*dt,3,D.V-3);
+  if(D.pull>0){D.pull-=dt;const a=Math.atan2(D.bv-D.pv,D.bu-D.pu);D.pu=clamp(D.pu+Math.cos(a)*9*dt,4,58);D.pv=clamp(D.pv+Math.sin(a)*9*dt,3,D.V-3)}
+  // the boss drifts on its side of the field
+  D.bu=97-D.bs/2+Math.sin(D.el*.5)*3;D.bv=D.V/2+Math.sin(D.el*.37)*Math.max(0,(D.V-D.bs)/2*.9);
+  if(D.ph==='in'){if(D.phT<=0)duelVolley(D)}
+  else if(D.ph==='volley'){for(let i=0;i<D.vq.length;){const q=D.vq[i];if(4.2-D.phT>=q[0]){q[1]();D.vq.splice(i,1)}else i++}if(D.phT<=0)duelOpen(D)}
+  else if(D.ph==='open'&&D.phT<=0)duelVolley(D);
+  // its shots first (so your protective weapons see where they are), then everything you carry
+  const bs=D.bs,nd=Math.min(21,11+2*D.num);
+  const hurt=d=>{if(G.god||G.inv>0||G.dead||G.starT>0)return;if(G.sh>0){G.sh--;G.inv=.5;sfx('hit');return}
+    p.hp-=d*Math.pow(.92,G.ps.armor||0)*(G.hdm||1);G.inv=.55;G.hurtT=.4;D.shake=.4;D.hurt++;sfx('hurt');if(p.hp<=0){p.hp=0;duelFinish(false,true);g3Die()}};
+  for(const b of D.shots){const k=b.slow>0?(b.slow-=dt,.35):1;b.u+=b.du*dt*k;b.v+=b.dv*dt*k;b.life-=dt}
+  duelWeapons(D,dt);
+  for(const b of D.shots)if(!b.dead&&Math.hypot(b.u-D.pu,b.v-D.pv)<b.r+1.2){b.dead=true;hurt(nd);if(!G.duel)return}
+  D.shots=D.shots.filter(b=>!b.dead&&b.life>0&&b.u>-5&&b.u<106&&b.v>-5&&b.v<D.V+5);D.maxShots=Math.max(D.maxShots,D.shots.length);
+  for(const m of D.beams){if(m.warn>0){m.warn-=dt;continue}m.fire-=dt;
+    if(!m.hit){let d;if(m.lane)d=Math.abs(D.pv-m.v);else{const ex=Math.cos(m.a),ey=Math.sin(m.a),rx=D.pu-m.u,ry=D.pv-m.v,t=rx*ex+ry*ey;d=t<0?1e9:Math.abs(rx*ey-ry*ex)}
+      if(d<m.w/2+.8){m.hit=true;hurt(nd*1.6);if(!G.duel)return}}}
+  D.beams=D.beams.filter(m=>m.warn>0||m.fire>0);
+  if(Math.hypot(D.pu-D.bu,D.pv-D.bv)<bs*.45){hurt(nd*1.8);if(!G.duel)return}
+  $('g3bh').style.width=Math.max(0,D.hp/D.max*100)+'%';$('g3bn').textContent=K.n+' · '+Math.ceil(Math.max(0,D.t))+' s';
+  if(D.hp<=0){D.won=true;D.ph='dying';D.phT=1.1;D.open=false;D.shots=[];D.beams=[];D.proj=[];D.met=[];$('g3bn').textContent=K.n;return}
+  if(D.t<=0){D.ph='leaving';D.phT=.8;D.open=false;D.shots=[];D.beams=[];$('g3bn').textContent=K.n}}
+/* ---------- the picture ---------- */
+function duelDraw(){
+  const D=G.duel;if(!D||DU.cv.hidden)return;const c=DU.cx,dpr=D.dpr,now=performance.now(),S=D.s;c.setTransform(dpr,0,0,dpr,0,0);
+  const sh=D.shake>0?(Math.random()-.5)*D.shake*14:0;c.fillStyle='#05040a';c.fillRect(0,0,D.w,D.h);c.translate(sh,sh*.6);
+  const X=(u,v)=>duelXY(D,u,v),fight=D.ph==='in'||D.ph==='volley'||D.ph==='open';
+  const glyphs=(g,list,size)=>{if(!list.length)return;c.font=Math.round(size*S)+'px serif';c.textAlign='center';c.textBaseline='middle';for(const q of list){const [x,y]=X(q[0],q[1]);c.fillText(g,x,y)}};
+  // stars streaming past, toward you
+  for(const s of DU.stars){s[0]-=s[2]*.23;if(s[0]<0){s[0]=100;s[1]=Math.random()}const [x,y]=X(s[0],s[1]*D.V);c.fillStyle=`rgba(220,215,255,${.25+s[2]*.3})`;const r=s[2]*1.1;c.fillRect(x,y,D.port?r:r*3.5,D.port?r*3.5:r)}
+  if(D.flash>0){c.fillStyle=`rgba(255,240,200,${D.flash*.5})`;c.fillRect(0,0,D.w,D.h)}
+  // its beams: a thin warning line first, then the real thing
+  for(const m of D.beams){c.save();let x0,y0,x1,y1;
+    if(m.lane){[x0,y0]=X(-5,m.v);[x1,y1]=X(105,m.v)}else{[x0,y0]=X(m.u,m.v);[x1,y1]=X(m.u+Math.cos(m.a)*140,m.v+Math.sin(m.a)*140)}
+    if(m.warn>0){c.setLineDash([10,8]);c.lineDashOffset=-now/30;c.strokeStyle=`rgba(255,70,60,${.45+.4*Math.abs(Math.sin(now/60))})`;c.lineWidth=2}
+    else{c.strokeStyle=m.lane?'rgba(170,120,255,.95)':'rgba(255,170,90,.95)';c.lineWidth=m.w*S;c.shadowColor=c.strokeStyle;c.shadowBlur=18}
+    c.beginPath();c.moveTo(x0,y0);c.lineTo(x1,y1);c.stroke();c.restore()}
+  // what you leave on the field: plasma pools, little holes, tesla towers
+  if(fight){
+    for(const q of D.pool){const [x,y]=X(q.u,q.v);c.fillStyle=`rgba(255,120,40,${Math.min(.45,q.life*.4)})`;c.beginPath();c.arc(x,y,q.r*S,0,TAU);c.fill()}
+    for(const h of D.hol){const [x,y]=X(h.u,h.v);c.fillStyle='rgba(10,0,20,.9)';c.beginPath();c.arc(x,y,h.r*S*.55,0,TAU);c.fill();c.strokeStyle=`rgba(180,120,255,${Math.min(.9,h.life)})`;c.lineWidth=2;c.beginPath();c.arc(x,y,h.r*S,0,TAU);c.stroke()}
+    glyphs('🗼',D.tw.map(t=>[t.u,t.v]),5)}
+  // the boss: slides in at the start, backs away if it escapes, fades as it breaks apart
+  const K=DUEL_KINDS[D.k],im=duelArt(K.art),bs=D.bs*S;let off=0,al=1;
+  if(D.ph==='unfold')off=70;else if(D.ph==='in')off=Math.pow(clamp(D.phT/1.3,0,1),2)*70;else if(D.ph==='leaving')off=Math.pow(1-clamp(D.phT/.8,0,1),2)*80;else if(D.ph==='dying')al=clamp(D.phT/1.1,0,1);else if(D.ph==='foldout'&&D.won)al=0;
+  const [bx,by]=X(D.bu+off,D.bv);
+  c.save();c.globalAlpha=al;if(!D.open)c.filter='brightness(.55) saturate(.7)';if(D.hitF>0||D.ph==='dying')c.filter='brightness(1.9)';
+  if(im.complete&&im.naturalWidth)c.drawImage(im,bx-bs/2,by-bs/2,bs,bs);else{c.fillStyle=K.col;c.beginPath();c.arc(bx,by,bs*.4,0,TAU);c.fill()}
+  c.restore();
+  // weak spots: shut lids, or open and glowing
+  if(al>=1&&D.ph!=='leaving')for(const [fx,fy] of K.spots){const x=bx+(fx-.5)*bs,y=by+(fy-.5)*bs,r=bs*.07;c.save();
+    if(D.open){const pul=1+.15*Math.sin(now/90);c.shadowColor=K.col;c.shadowBlur=24;c.fillStyle=K.col;c.beginPath();c.arc(x,y,r*pul,0,TAU);c.fill();c.fillStyle='#fff';c.beginPath();c.arc(x,y,r*.4,0,TAU);c.fill()}
+    else{c.strokeStyle='rgba(30,20,40,.95)';c.lineWidth=r*.6;c.beginPath();c.moveTo(x-r,y);c.quadraticCurveTo(x,y+r*.5,x+r,y);c.stroke()}
+    c.restore()}
+  for(const s of D.spark){const [x,y]=X(s.u,s.v);c.fillStyle=`rgba(255,255,255,${s.t*4})`;c.beginPath();c.arc(x,y,3+6*(.25-s.t),0,TAU);c.fill()}
+  for(const s of D.boom){const [x,y]=X(s.u,s.v),k=1-s.t/.45;c.fillStyle=`rgba(255,${200-120*k|0},${120-100*k|0},${1-k})`;c.beginPath();c.arc(x,y,s.r*S*(.3+k),0,TAU);c.fill()}
+  // its shots (frozen ones turn pale blue)
+  c.save();c.shadowBlur=10;for(const b of D.shots){const [x,y]=X(b.u,b.v);c.shadowColor=c.fillStyle=b.slow>0?'#9fdcff':'#ff5a85';c.beginPath();c.arc(x,y,b.r*S*.9,0,TAU);c.fill()}c.restore();
+  c.fillStyle='#ffe0ea';for(const b of D.shots){const [x,y]=X(b.u,b.v);c.beginPath();c.arc(x,y,b.r*S*.35,0,TAU);c.fill()}
+  const [px,py]=X(D.pu,D.pv),ps=7.5*S;
+  if(fight){
+    // your weapons: flashes, beams, lightning and rings
+    for(const f of D.fx){const a=clamp(f.t/f.T,0,1);c.save();
+      if(f.ty==='beam'){const [x0,y0]=X(f.u,f.v),[x1,y1]=X(108,f.v);c.strokeStyle=`rgba(${f.col},${.35+.6*a})`;c.lineWidth=f.w*S*(.5+.5*a);c.shadowColor=`rgb(${f.col})`;c.shadowBlur=14;c.beginPath();c.moveTo(x0,y0);c.lineTo(x1,y1);c.stroke()}
+      else if(f.ty==='zap'){const [x0,y0]=X(f.u,f.v),[x1,y1]=X(f.u2,f.v2);c.strokeStyle=`rgba(${f.col},${.5+.5*a})`;c.lineWidth=2.5;c.shadowColor=`rgb(${f.col})`;c.shadowBlur=10;c.beginPath();c.moveTo(x0,y0);
+        for(let i=1;i<5;i++){const k=i/5;c.lineTo(x0+(x1-x0)*k+(Math.random()-.5)*16,y0+(y1-y0)*k+(Math.random()-.5)*16)}c.lineTo(x1,y1);c.stroke()}
+      else if(f.ty==='strike'){const [x0,y0]=X(112,f.v),[x1,y1]=X(f.u,f.v);c.strokeStyle=`rgba(255,60,70,${.4+.6*a})`;c.lineWidth=5*a+2;c.shadowColor='#ff3040';c.shadowBlur=16;c.beginPath();c.moveTo(x0,y0);c.lineTo(x1,y1);c.stroke();c.fillStyle=`rgba(255,200,200,${a})`;c.beginPath();c.arc(x1,y1,10*a+3,0,TAU);c.fill()}
+      else if(f.ty==='ring'){const [x,y]=X(f.u,f.v);c.strokeStyle=`rgba(${f.col},${a})`;c.lineWidth=3;c.beginPath();c.arc(x,y,Math.max(1,f.R*S*(1-a*.7)),0,TAU);c.stroke()}
+      else if(f.ty==='pop'){const [x,y]=X(f.u,f.v);c.fillStyle=`rgba(255,220,160,${a})`;c.beginPath();c.arc(x,y,4+10*(1-a),0,TAU);c.fill()}
+      c.restore()}
+    for(const m of D.met){const [x,y]=X(m.u,m.v);c.strokeStyle=`rgba(255,70,60,${.4+.5*Math.abs(Math.sin(now/50))})`;c.lineWidth=2;c.beginPath();c.arc(x,y,m.r*S,0,TAU);c.stroke()}
+    if(G.w.flare&&D.flareR){const [x1,y1]=X(D.pu+D.flareR,D.pv-5),[x2,y2]=X(D.pu+D.flareR,D.pv+5),[x0,y0]=X(D.pu+3,D.pv),g=c.createLinearGradient(x0,y0,(x1+x2)/2,(y1+y2)/2);
+      g.addColorStop(0,'rgba(255,210,90,.75)');g.addColorStop(1,'rgba(255,90,30,0)');c.fillStyle=g;c.beginPath();c.moveTo(x0,y0);c.lineTo(x1,y1);c.lineTo(x2,y2);c.closePath();c.fill()}
+    if(G.w.field&&D.fR){c.strokeStyle='rgba(127,227,255,.5)';c.fillStyle='rgba(127,227,255,.08)';c.lineWidth=2;c.beginPath();c.arc(px,py,D.fR*S,0,TAU);c.fill();c.stroke()}
+    // what you fired: star bolts, prism shards, drone bolts, and the ones with their own picture
+    const col=CHARS[charI]&&CHARS[charI].shot?'#'+CHARS[charI].shot.toString(16).padStart(6,'0'):'#7fe3ff',gs={};
+    for(const s of D.proj){if(s.g){(gs[s.g]=gs[s.g]||[]).push([s.u,s.v]);continue}const [x,y]=X(s.u,s.v);
+      if(s.k==='prism'){c.fillStyle=s.h>=0?'hsl('+s.h+',90%,70%)':'#8fe9ff';c.beginPath();c.moveTo(x,y-5);c.lineTo(x+4,y);c.lineTo(x,y+5);c.lineTo(x-4,y);c.closePath();c.fill()}
+      else{c.fillStyle=s.k==='drone'?'#b6ff7a':col;if(D.port)c.fillRect(x-1.5,y-7,3,14);else c.fillRect(x-7,y-1.5,14,3)}}
+    for(const g in gs)glyphs(g,gs[g],g==='💣'?4:5);
+    if(G.w.moons){glyphs('🪐',D.mo.filter(q=>q[2]<=0),4.2);c.globalAlpha=.3;glyphs('🪐',D.mo.filter(q=>q[2]>0),4.2);c.globalAlpha=1}if(G.w.drone)glyphs('🛸',D.dr.map(d=>[d.u,d.v]),5);if(G.w.comet)glyphs('☄️',D.cm.map(q=>[q.u,q.v]),5)}
+  // you
+  const art=TEX.art[(CHARS[charI]||CHARS[0]).art],pim=art&&art.image;
+  if(!(G.inv>0&&Math.floor(now/70)%2)){if(pim)c.drawImage(pim,px-ps/2,py-ps/2,ps,ps);else{c.fillStyle='#fff';c.beginPath();c.arc(px,py,ps/3,0,TAU);c.fill()}}
+  const hw=ps*1.1;c.fillStyle='rgba(0,0,0,.6)';c.fillRect(px-hw/2,py+ps*.62,hw,5);c.fillStyle='#7dff9a';c.fillRect(px-hw/2,py+ps*.62,hw*Math.max(0,G.p.hp/G.p.max),5);
+  // what to do right now, near you
+  const msg=D.ph==='in'||D.ph==='unfold'?'Get ready…':D.ph==='open'?'WEAK SPOTS OPEN!':D.ph==='volley'?'Dodge!':'';
+  if(msg){c.font='700 13px system-ui,sans-serif';c.textAlign='center';c.textBaseline='alphabetic';c.fillStyle=D.open?'#ffe28a':'rgba(236,230,247,.7)';c.fillText(msg,px,py+ps*.62+22)}
+  c.translate(-sh,-sh*.6);
+  // the thumb stick, as in the normal game
+  if(joy.on){c.strokeStyle='rgba(236,230,247,.35)';c.lineWidth=2;c.beginPath();c.arc(joy.x0,joy.y0,56,0,TAU);c.stroke();
+    const dx=joy.x-joy.x0,dy=joy.y-joy.y0,m=Math.hypot(dx,dy)||1,k=Math.min(56,m)/m;c.fillStyle='rgba(236,230,247,.4)';c.beginPath();c.arc(joy.x0+dx*k,joy.y0+dy*k,20,0,TAU);c.fill()}
+  c.setTransform(1,0,0,1,0,0)}
+/* ---------- hooks ---------- */
+{
+  // a duel can be due until 4:45 (so it is over before the singularity), and again once you are beyond it
+  const due=()=>DU.on&&G&&!G.duel&&!G.dead&&!dMir()&&G._dNext!==undefined&&(G.beyond||G.t<=285);
+  const sB=spawnBoss;spawnBoss=function(){                 // a boss that arrives when a duel is due, or will be within 30 s, becomes the duel
+    // (a duel counts as a boss beaten, for the points, only when it is won: duelFinish adds it; an escaped boss counts for nothing)
+    if(G&&G.duel)return;
+    if(!due()||G.t<G._dNext-30)return sB.apply(this,arguments);
+    duelStart()};
+  const sE=spawnE;spawnE=function(){if(G&&G.duel){G.duel.spawnTry++;return}return sE.apply(this,arguments)};
+  const tD=takeDmg;takeDmg=function(){if(G&&G.duel)return;return tD.apply(this,arguments)};
+  const inner=frame;frame=function(now){
+    const D=G&&G.duel,dt=clamp((now-(DU.last||now))/1000,0,.05);DU.last=now;
+    if(!D){if(DU.live)duelReset();
+      if(G&&mode==='g3'&&!dMir()){
+        if(G._dNext===undefined){const q=DU.on&&DU.quick&&G.t<5;G._dNext=q?20:Math.max(G.t,DIF.firstBoss);if(q)G.bossT=Math.min(G.bossT,20)}   // "quick look": the first one after 20 s
+        // a duel is due and no boss is on its way to carry it: our own WARNING, then the duel
+        if(due()&&!G.boss&&!(G.warn>0)&&G.bossT>4&&G.t>=G._dNext){if(!(G._dW>0)){G._dW=2.6;banner('WARNING','something huge is coming','',2.6);sfx('siren')}else{G._dW-=dt;if(G._dW<=0)duelStart()}}
+        else G._dW=0}
+      return inner(now)}
+    if(D.ph==='sweep'){if(mode==='g3')duelSweep(D,dt);return inner(now)}       // the normal game keeps running while the crowd is swept away
+    if(mode!=='g3'&&mode!=='g3pause')return inner(now);
+    last=now;
+    if(mode==='g3'){try{duelStep(dt)}catch(e){DU.err=String(e&&e.stack||e).slice(0,400);duelFinish(false,true)}}
+    try{if(G.duel)duelDraw();g3Hud(dt)}catch(e){DU.err=DU.err||String(e&&e.stack||e).slice(0,400)}
+    try{window.EH_onRender&&window.EH_onRender()}catch(e){}     // a picture was drawn: the health reporter counts it, and anyone watching keeps hearing from us
+    requestAnimationFrame(frame)};
+  // somebody watching: their copy of the game holds still during the flat fight and is told why ("g3duel" in place of "g3").
+  // The fight itself stays on this phone: nothing about it is sent.
+  try{MIR_SKIP.add('duel');MIR_SKIP.add('_dNext');MIR_SKIP.add('_dn');MIR_SKIP.add('_dW')}catch(e){}
+  if(typeof mirExtra==='function'){const mx=mirExtra;mirExtra=function(st){const r=mx.apply(this,arguments);if(G&&G.duel&&G.duel.ph!=='sweep'&&st.m==='g3')st.m='g3duel';return r}}
+  // the try-out keeps its own best time, and never reaches the real leaderboard (its page points it at a dead address)
+  if(DUEL_TRY){bestGet=function(){return +dGet('eh-try-best','0')||0};
+    bestSave=function(t){if(t>bestGet()){dSet('eh-try-best',String(Math.floor(t)));return true}return false}}
+  // the switches on the title screen
+  try{const sb=$('startBtn');if(sb){const mk=(id,lab,tap)=>{const b=document.createElement('button');b.className='ghost';b.id=id;b.style.cssText='display:block;margin:8px auto 0';const L=()=>b.textContent=lab();L();b.onclick=()=>{tap();L()};return b};
+    const b1=mk('duelBtn',()=>'Boss duels: '+(DU.on?'on':'off')+(DUEL_TRY?' (try-out)':''),()=>{DU.on=!DU.on;dSet(DK+'duel',DU.on?'on':'off')});
+    sb.insertAdjacentElement('afterend',b1);
+    if(DUEL_TRY){const b2=mk('duelFirst',()=>'First duel: '+DUEL_KINDS[DU.first].n,()=>{DU.first=(DU.first+1)%3;dSet('eh-try-first',String(DU.first))});
+      const b3=mk('duelQuick',()=>'Duels come: '+(DU.quick?'after 20 seconds':'at 1:35')+', then about every 2 min',()=>{DU.quick=!DU.quick;dSet('eh-try-quick',DU.quick?'on':'off')});
+      b1.insertAdjacentElement('afterend',b3);b1.insertAdjacentElement('afterend',b2)}}}catch(e){}
+}
+window.EH_DUEL=()=>{const D=G&&G.duel;return {on:DU.on,active:!!D,ph:D&&D.ph,open:D&&D.open,t:D&&+D.t.toFixed(2),el:D&&+D.el.toFixed(2),hp:D&&+D.hp.toFixed(1),max:D&&D.max,pu:D&&+D.pu.toFixed(1),pv:D&&+D.pv.toFixed(1),V:D&&+(D.V||0).toFixed(1),
+  shots:D&&D.shots.length,maxShots:D&&D.maxShots,blocked:D&&+D.blocked.toFixed(1),dealt:D&&+D.dealt.toFixed(1),spawnTry:D&&D.spawnTry,hurt:D&&D.hurt,k:D&&D.n,en:G?G.en.length:0,
+  proj:D&&D.proj.length,kinds:D?[...new Set(D.proj.map(s=>s.k))].join(','):'',dps:D&&+D.dps.toFixed(1),int:D&&+D.int.toFixed(2),num:D&&D.num,saved:D&&D.saved,fx:D&&D.fx.length,next:G&&G._dNext!==undefined?+G._dNext.toFixed(1):null,
+  cvShown:!!(DU.cv&&!DU.cv.hidden),gSq:gcv.style.transform||'',bossN:G&&G.bossN,gt:G&&+G.t.toFixed(2),err:DU.err||'',log:DU.log.slice(-6)}};
+if(location.hostname==='127.0.0.1')window.EH_DUELT={aim:()=>{const D=G&&G.duel;if(!D||!D.V)return;const s=dSpot(D,0);D.pu=40;D.pv=s[1]},
+  park:()=>{const D=G&&G.duel;if(D&&D.V){D.pu=16;D.pv=D.V-3}},hp:v=>{if(G&&G.duel)G.duel.hp=v},first:k=>{DU.first=k%3},next:n=>{if(G){G._dNext=0;G._dn=n||0}},god:on=>{if(G)G.god=!!on},beyond:t=>{if(G){G.t=t;G.beyond=true;G.won=true}},php:v=>{if(G)G.p.hp=v},
+  only:(w,ps,ev)=>{if(!G)return;G.w=Object.assign({},w);Object.assign(G.ps,ps||{});for(const k of ev||[])G.evo[k]=1;stats();G.skDirty=true},dps:()=>G?duelDps():null};
+
+/* ---- "Back to start" on the end card (2026-11-29). Nathan: "when you finish or die in the game, there's no exit button to
+   get back to the beginning". The end card only had "Fall again". This adds a quieter second button that takes you to the
+   title screen (character choice, switches, leaderboard, chat). It does what the game already does when a tour ends:
+   show the start card and set the mode to 'title'. ---- */
+{
+  const again=$('againBtn');
+  if(again&&!$('homeBtn')){
+    const b=document.createElement('button');b.className='ghost';b.id='homeBtn';b.textContent='⌂ Back to start';
+    b.onclick=()=>{
+      if(mode!=='end')return;
+      try{pwReset()}catch(e){}
+      show('end',false);show('hud',false);show('start',true);mode='title';
+      try{bestShow()}catch(e){}
+      setTimeout(()=>{try{$('startBtn').focus({preventScroll:true})}catch(e){}},50)};
+    again.insertAdjacentElement('afterend',b)}
+}
 
 /* ---------- loop ---------- */
 let last=performance.now();
@@ -3030,8 +3584,16 @@ function frame(now){
    the older rule "18+ only on Infinite Table, off by default" - do not undo it. Players can turn it off in the pause menu.
    Added by mk18.py (dist/ -> dist-it/); BOTH homes are published from dist-it/. The film is the approved cut, picture and
    sound exactly as made by horror/mkmovie3.py (horror/mkhole.py cuts the game copies). */
-const HOLE_T=720,EH_HOLE={"queen":{"v":"eh-543d5e4c2a39.mp4","a":"eh-2266ad7744c6.mp3","d":58.458},"astro":{"v":"eh-23e2ab182f9f.mp4","a":"eh-884e726285a6.mp3","d":58.458}};
-let holeSeen=false;
+const HOLE_T=720,EH_HOLE={"queen":{"v":"eh-543d5e4c2a39.mp4","a":"eh-2266ad7744c6.mp3","d":58.458,"c15":{"v":"eh-a689a13a7810.mp4","a":"eh-adb2854708f2.mp3","d":31.917},"c18":{"v":"eh-745fba606232.mp4","a":"eh-641a885e10dc.mp3","d":13.667},"c20":{"v":"eh-92f7fe7decdd.mp4","a":"eh-93998c27883c.mp3","d":19.333},"c25":{"v":"eh-4b1c984b5035.mp4","a":"eh-ca78c012fe70.mp3","d":23.333}},"astro":{"v":"eh-23e2ab182f9f.mp4","a":"eh-884e726285a6.mp3","d":58.458,"c15":{"v":"eh-623061e6f2ad.mp4","a":"eh-ece0f13ea138.mp3","d":31.917},"c18":{"v":"eh-a878fc31d361.mp4","a":"eh-1e7014483a7f.mp3","d":13.667},"c20":{"v":"eh-ca8d4345c7ab.mp4","a":"eh-e8681103b27b.mp3","d":19.333},"c25":{"v":"eh-daf9bff629cc.mp4","a":"eh-149cca1f97ac.mp3","d":23.333}}};
+/* The chapters after the 12-minute film (Nathan approved the films 2026-11-29; "sure" to: each longer run adds the next
+   chapter). 15 min = inside the monster (re-forms from the rainbow blocks among the eyeballs, takes the Earth),
+   18 = giant in space, 20 = you become the hole, 25 = new universe + "you're still here?". Each plays right after the
+   one before; the last words, the rainbow and the win music come after the last chapter. Files by horror/mkchap.py. */
+const HOLE_CH=[[900,'15'],[1080,'18'],[1200,'20'],[1500,'25']];
+// ending reached -> [end-card title, last words, minutes]
+const HOLE_SAY={'':['Never a dream','It was never a dream.',12],'15':['Inside the monster','The world is in your hands.',15],'18':['Giant in space','You are bigger than the world.',18],
+  '20':['The black hole is you','You are the black hole now.',20],'25':['Still here','It is over. Go outside.',25]};
+let holeSeen=false,holeTop='';
 function holeOn(){try{return localStorage.getItem('eh-18')!=='off'}catch(e){return true}}
 function holeWho(){return (CHARS[charI]||{}).id==='queen'?'queen':'astro'}
 // pause menu switch: on unless turned off, one tap each way
@@ -3040,9 +3602,9 @@ function holeWho(){return (CHARS[charI]||{}).id==='queen'?'queen':'astro'}
   const lab=()=>{b.textContent='🩸 Horror (18+): '+(holeOn()?'on':'off')};
   b.onclick=()=>{try{localStorage.setItem('eh-18',holeOn()?'off':'on')}catch(e){}lab()};
   lab();tg.appendChild(b)})();
-// try-out only: ?jump=hole dies at 12:05 (journey, wake-up clip, then the film if the switch is on)
+// try-out only: ?jump=hole dies at 12:05 (journey, wake-up clip, then the film if the switch is on); ?jump=hole15, hole18, hole20, hole25 die 5 s past that mark
 const demoJumpH=demoJump;
-demoJump=function(){demoJumpH();if(G&&/[?&]jump=hole\b/.test(location.search)){G.t=725;G.beyond=true;G.won=true;G.p.hp=0}};
+demoJump=function(){demoJumpH();const m=/[?&]jump=hole(15|18|20|25)?\b/.exec(location.search);if(G&&m){G.t=m[1]?m[1]*60+5:725;G.beyond=true;G.won=true;G.p.hp=0}};
 const dreamUpdateH=dreamUpdate;
 dreamUpdate=function(dt){
   const D=DR;if(!D)return;
@@ -3054,20 +3616,25 @@ dreamUpdate=function(dt){
   if(!D.hole&&(D.v.ended||D.stuck))holeStart(D);   // a wake-up clip that cannot play goes straight on to the film
   if(D.hole)holeUpdate(D,dt)};
 const dreamCloseH=dreamClose;
-dreamClose=function(){const D=DR;if(D&&D.hole)holeCut(D.hole);if(D&&D.pre&&D.pre.url){try{URL.revokeObjectURL(D.pre.url)}catch(e){}}dreamCloseH()};
+dreamClose=function(){const D=DR;if(D&&D.hole)holeCut(D.hole);if(D&&D.pre){for(const Q of [D.pre].concat(D.pre.ch||[]))if(Q.url){try{URL.revokeObjectURL(Q.url)}catch(e){}}}dreamCloseH()};
 const finishH=finish;
 finish=function(){finishH();if(!holeSeen||S.tour)return;holeSeen=false;
-  try{$('endTitle').textContent='Never a dream';$('endText').textContent=`You lived ${fmt(S.t,true)} in the black hole. It was never a dream.`;
-    $('endingLine').textContent='Secret ending: Never a dream';$('nextLine').textContent='You made it past 12 minutes.'}catch(e){}};
+  const E=HOLE_SAY[holeTop]||HOLE_SAY[''];
+  try{$('endTitle').textContent=E[0];$('endText').textContent=`You lived ${fmt(S.t,true)} in the black hole. ${E[1]}`;
+    $('endingLine').textContent='Secret ending: '+E[0];$('nextLine').textContent=`You made it past ${E[2]} minutes.`}catch(e){}};
+function holeGet(M,P){
+  const pic=fetch(M.v).then(r=>{if(!r.ok)throw 0;return r.blob()}).then(b=>{P.url=URL.createObjectURL(b)}).catch(()=>{P.bad=1});
+  try{const c=Tone.getContext().rawContext;P.ctx=c;fetch(M.a).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>c.decodeAudioData(b)).then(buf=>{P.buf=buf}).catch(()=>{})}catch(e){}
+  return pic}
 function holePre(D){const M=EH_HOLE[holeWho()],P=D.pre={dur:M.d};
-  fetch(M.v).then(r=>{if(!r.ok)throw 0;return r.blob()}).then(b=>{P.url=URL.createObjectURL(b)}).catch(()=>{P.bad=1});
-  try{const c=Tone.getContext().rawContext;P.ctx=c;fetch(M.a).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>c.decodeAudioData(b)).then(buf=>{P.buf=buf}).catch(()=>{})}catch(e){}}
+  P.ch=HOLE_CH.filter(c=>S.t>=c[0]&&M['c'+c[1]]).map(c=>({id:c[1],dur:M['c'+c[1]].d}));
+  let p=holeGet(M,P);for(const Q of P.ch)p=p.then(()=>holeGet(M['c'+Q.id],Q))}
 function holeStart(D){
   const v=document.createElement('video');v.muted=true;v.playsInline=true;v.setAttribute('playsinline','');v.preload='auto';
   v.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .5s ease';
   const cap=document.createElement('div');cap.style.cssText=D.cap.style.cssText+';opacity:0;transition:opacity .8s ease';
   D.wrap.appendChild(v);D.wrap.appendChild(cap);
-  D.hole={v,cap,P:D.pre,t:0,chk:0,last:''}}
+  holeTop='';D.hole={v,cap,P:D.pre,t:0,chk:0,last:''}}
 function holeGiveUp(D){const h=D.hole;h.dead=true;try{h.v.remove();h.cap.remove()}catch(e){}   // the film did not arrive: the dream ending stands
   show('skipBtn',true);$('skipBtn').style.zIndex=60;$('skipBtn').style.position='fixed'}
 function holePos(h){return h.done?h.dur+(performance.now()-h.endAt)/1000:h.v.currentTime}
@@ -3077,6 +3644,13 @@ function holeSound(h){const P=h.P;holeCut(h);if(!P.buf||(Music.on===false&&Music
   try{const s=P.ctx.createBufferSource();s.buffer=P.buf;const g=P.ctx.createGain();g.gain.value=.9;s.connect(g).connect(P.ctx.destination);s.start(0,pos);h.src=s;h.a0=P.ctx.currentTime-pos}catch(e){}}
 // the sound follows the picture: after a stall, or a switch to another app and back, it picks up where the film is
 function holeSync(h){const P=h.P;if(!P.buf||!P.ctx)return;const pos=holePos(h);if(pos>=P.buf.duration-.05)return;if(!h.src||Math.abs((P.ctx.currentTime-h.a0)-pos)>.35)holeSound(h)}
+// the next chapter this run earned: 1 = it is starting, 2 = it is still on its way, 0 = there is none (or it could not be fetched)
+function holeNext(D,h){const L=D.pre.ch||[],i=h.ci==null?0:h.ci+1,Q=L[i];if(!Q||Q.bad)return 0;if(!Q.url)return 2;
+  holeCut(h);h.ci=i;h.P=Q;h.started=false;h.asked=h.t;h.again=0;h.hold=0;
+  h.v.style.transition='none';h.v.style.opacity='0';h.v.src=Q.url;h.v.play().catch(()=>{});return 1}
+// the film is over: black, then the last words. After chapters the 12-minute film's own sound comes back for its ending (silence, then the win music)
+function holeEnd(D,h){const P0=D.pre;if(h.ci!=null)holeCut(h);
+  h.done=true;h.dur=h.ci==null?(h.v.duration||P0.dur):P0.dur;h.P=P0;h.endAt=performance.now();h.v.style.transition='opacity .08s';h.v.style.opacity='0';holeSync(h)}
 function holeUpdate(D,dt){
   const h=D.hole,P=h.P;if(h.dead)return;h.t+=dt;
   if(!h.asked){                                                    // wait for the film (it has had the whole wake-up clip to arrive)
@@ -3084,18 +3658,20 @@ function holeUpdate(D,dt){
     else if(P.bad||h.t>20)holeGiveUp(D);
     return}
   if(!h.started){
-    if(h.v.currentTime>0){h.started=true;holeSeen=true;h.v.style.opacity='1';D.v.style.opacity='0';D.cap.style.display='none';D.wrap.style.background='#000';holeSound(h)}
-    else if(h.v.error||h.t-h.asked>10)holeGiveUp(D);
+    if(h.v.currentTime>0){h.started=true;holeSeen=true;if(h.ci!=null)holeTop=P.id;h.v.style.opacity='1';D.v.style.opacity='0';D.cap.style.display='none';D.wrap.style.background='#000';holeSound(h)}
+    else if(h.v.error||h.t-h.asked>10){if(h.ci==null)holeGiveUp(D);else holeEnd(D,h)}
     else if(h.v.paused&&h.t-h.asked>(h.again||0)+1){h.again=h.t-h.asked;h.v.play().catch(()=>{})}
     return}
   if(!h.done){
-    h.chk-=dt;if(h.chk<=0){h.chk=.5;if(h.v.paused&&!h.v.ended)h.v.play().catch(()=>{});holeSync(h)}
-    if(h.v.ended||h.v.currentTime>=(h.v.duration||P.dur)-.04){h.done=true;h.dur=h.v.duration||P.dur;h.endAt=performance.now();h.v.style.transition='opacity .08s';h.v.style.opacity='0';holeSync(h)}
+    h.chk-=dt;if(h.chk<=0){h.chk=.5;if(h.v.paused&&!h.v.ended)h.v.play().catch(()=>{});if(!h.hold)holeSync(h)}
+    if(h.v.ended||h.v.currentTime>=(h.v.duration||P.dur)-.04){const r=holeNext(D,h);
+      if(r===2&&(h.hold=(h.hold||0)+dt)<8){holeCut(h);h.v.style.transition='opacity .08s';h.v.style.opacity='0'}     // still on its way: wait in the dark, in silence, a few seconds at most
+      else if(r!==1)holeEnd(D,h)}
     return}
   h.chk-=dt;if(h.chk<=0){h.chk=.5;holeSync(h)}
-  const e=(performance.now()-h.endAt)/1000;let txt=e>1.6?'It was never a dream.':'';
+  const e=(performance.now()-h.endAt)/1000,say=(HOLE_SAY[holeTop]||HOLE_SAY[''])[1];let txt=e>1.6?say:'';
   if(e>4&&!h.win){h.win=1;holeWinScreen(D,h)}
-  if(e>7)txt='It was never a dream.<br><span style="font-size:.62em;font-weight:600;letter-spacing:.06em;animation:holeIn .8s ease both">You went further than anyone.<br>You lived '+fmt(S.t,false)+'.</span>';
+  if(e>7)txt=say+'<br><span style="font-size:.62em;font-weight:600;letter-spacing:.06em;animation:holeIn .8s ease both">You went further than anyone.<br>You lived '+fmt(S.t,false)+'.</span>';
   if(e>9&&!h.exit){h.exit=1;show('skipBtn',true);$('skipBtn').style.zIndex=60;$('skipBtn').style.position='fixed'}
   if(txt!==h.last){h.last=txt;h.cap.innerHTML=txt;h.cap.style.opacity=txt?'1':'0'}}
 // the win: a slow rainbow behind the last words (the win music is the end of the film's own sound)
@@ -3105,8 +3681,9 @@ function holeWinScreen(D,h){const r=document.createElement('div');
   D.wrap.insertBefore(r,h.cap);requestAnimationFrame(()=>{r.style.opacity='.85'})}
 // test window (this computer only)
 if(location.hostname==='127.0.0.1')window.EH18=()=>{const D=DR,h=D&&D.hole;return {on:holeOn(),who:holeWho(),dream:!!D,pre:D&&D.pre?{url:!!D.pre.url,buf:D.pre.buf?+D.pre.buf.duration.toFixed(2):0,bad:!!D.pre.bad}:null,
-  hole:h?{t:+h.t.toFixed(1),started:!!h.started,done:!!h.done,dead:!!h.dead,vt:+h.v.currentTime.toFixed(2),snd:!!h.src,drift:h.src?+((h.P.ctx.currentTime-h.a0)-holePos(h)).toFixed(3):null,ctx:h.P.ctx?h.P.ctx.state:'',txt:h.cap.textContent,win:!!h.win,exit:!!h.exit}:null,wake:D&&D.v?+D.v.currentTime.toFixed(2):null,wakeEnded:!!(D&&D.v&&D.v.ended)}};
+  top:holeTop,chs:D&&D.pre&&D.pre.ch?D.pre.ch.map(Q=>({id:Q.id,url:!!Q.url,buf:Q.buf?+Q.buf.duration.toFixed(2):0,bad:!!Q.bad})):null,
+  hole:h?{ch:h.ci==null?'':D.pre.ch[h.ci].id,t:+h.t.toFixed(1),started:!!h.started,done:!!h.done,dead:!!h.dead,vt:+h.v.currentTime.toFixed(2),snd:!!h.src,drift:h.src?+((h.P.ctx.currentTime-h.a0)-holePos(h)).toFixed(3):null,ctx:h.P.ctx?h.P.ctx.state:'',txt:h.cap.textContent,win:!!h.win,exit:!!h.exit}:null,wake:D&&D.v?+D.v.currentTime.toFixed(2):null,wakeEnded:!!(D&&D.v&&D.v.ended)}};
 
 requestAnimationFrame(frame);
-window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||''}:null,chars:CHARS,v:'1c66a1ba93',mirror:{snap:mirSnap,open:mirOpen,feed:mirFeed,close:mirClose,failed:()=>MIR.failed,stat:()=>({on:MIR.on,ready:MIR.ready,drawn:MIR.drawn,got:MIR.got,applied:MIR.applied,lead:+(MIR.newest-MIR.lt).toFixed(3),q:MIR.q.length,err:MIR.err,why:MIR.lastErr||'',r:+MIR.r.toFixed(2),hold:MIR.lastMode})},mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t},boss:()=>{if(G)G.bossT=0},mfail:()=>{MIR.failed=true},noauto:()=>{if(G)G.autoPick=false},snd:()=>{try{return [Tone.Transport.state,!!Music.ready,Music.src,!!Music.asleep]}catch(e){return [String(e)]}},st:()=>G?{px:+G.p.x.toFixed(2),pz:+G.p.z.toFixed(2),hp:Math.round(G.p.hp),en:G.en.length,t:+G.t.toFixed(2),time:+G.time.toFixed(3),lvl:G.lvl,kills:G.kills,boss:!!G.boss,gm:G.gm.length,b:G.b.length,eb:G.eb.length,pk:G.pk.length,w:Object.keys(G.w).join(','),bt:G.btT>0,star:G.starT>0,nuke:!!G.nuke,sup:G.sup?G.sup.length:0,supC:G.supC||0,dead:!!G.dead,mode}:null,ens:()=>G?G.en.filter(e=>e._i).slice(0,4000).map(e=>[e._i,+e.x.toFixed(2),+e.z.toFixed(2),e.t,e.el?1:0,e.child?1:0,+(e.s||0).toFixed(2),+(e.hp/e.max).toFixed(2)]):[]}:{})};
+window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||'',kills:+S.kills||0,lvl:+S.lvl||1,bosses:G?Math.max(0,G.bossN-(G.boss?1:0)):0}:null,chars:CHARS,v:'3f5f73a616',mirror:{snap:mirSnap,open:mirOpen,feed:mirFeed,close:mirClose,failed:()=>MIR.failed,stat:()=>({on:MIR.on,ready:MIR.ready,drawn:MIR.drawn,got:MIR.got,applied:MIR.applied,lead:+(MIR.newest-MIR.lt).toFixed(3),q:MIR.q.length,err:MIR.err,why:MIR.lastErr||'',r:+MIR.r.toFixed(2),hold:MIR.lastMode})},mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills,bosses:Math.max(0,G.bossN-(G.boss?1:0)),won:!!G.won}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t},boss:()=>{if(G)G.bossT=0},mfail:()=>{MIR.failed=true},noauto:()=>{if(G)G.autoPick=false},snd:()=>{try{return [Tone.Transport.state,!!Music.ready,Music.src,!!Music.asleep]}catch(e){return [String(e)]}},st:()=>G?{px:+G.p.x.toFixed(2),pz:+G.p.z.toFixed(2),hp:Math.round(G.p.hp),en:G.en.length,t:+G.t.toFixed(2),time:+G.time.toFixed(3),lvl:G.lvl,kills:G.kills,boss:!!G.boss,gm:G.gm.length,b:G.b.length,eb:G.eb.length,pk:G.pk.length,w:Object.keys(G.w).join(','),bt:G.btT>0,star:G.starT>0,nuke:!!G.nuke,sup:G.sup?G.sup.length:0,supC:G.supC||0,dead:!!G.dead,mode}:null,ens:()=>G?G.en.filter(e=>e._i).slice(0,4000).map(e=>[e._i,+e.x.toFixed(2),+e.z.toFixed(2),e.t,e.el?1:0,e.child?1:0,+(e.s||0).toFixed(2),+(e.hp/e.max).toFixed(2)]):[]}:{})};
 })();
