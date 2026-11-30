@@ -107,12 +107,14 @@
   #scWatch.mir .top button{pointer-events:auto}
   #scWatch.mir .top span{margin-top:40px;text-align:right;font-size:13px}
   #scWatch.mir #scWNext{margin-top:34px}
+  #scWatch.mir #scWSnd{position:absolute;left:10px;top:40px}   /* under Back: the right side belongs to the kill count and the points */
   body.ehWatch #g3pause,body.ehWatch .g3dil{visibility:hidden}
   body.ehWatch #g3sup{display:none}
   #scWatch.mir .note{color:#fff;font-weight:600;text-shadow:0 2px 8px #000}
   #scWatch.mir.done .pic{background:rgba(5,4,10,.82)}
   body.ehWall #scWatch .emo,body.ehWall #scWatch form.bar,body.ehWall #scWatch [data-sc="back"],body.ehWall #scWNext,body.ehWall #scBtn{display:none!important}
   body.ehWall #scWatch .top span{margin-left:auto}
+  body.ehWall #scWSnd{display:none!important}
   #scWallSnd{position:fixed;left:10px;bottom:10px;z-index:90;font-size:20px;opacity:.75;text-shadow:0 1px 4px #000;pointer-events:none}
   #scWatch.mir .emo,#scWatch.mir .bar{background:rgba(5,4,10,.95)}
   #scWatch .bar{display:flex;gap:6px;padding:4px 8px calc(8px + env(safe-area-inset-bottom));background:rgba(5,4,10,.92)}
@@ -267,7 +269,7 @@
   function openWatch(id, name) {
     closeWatch();
     const v = document.createElement('div'); v.id = 'scWatch';
-    v.innerHTML = `<div class="pic"><div class="top"><button data-sc="back">◀ Back</button><span id="scWTop">${esc(name)}</span><button data-sc="next" id="scWNext" hidden>Next ▶</button></div><img id="scWImg" alt=""><img id="scWImg2" alt=""><div class="note" id="scWNote">Getting the picture…</div><div class="scFeed" id="scWFeed"></div></div>
+    v.innerHTML = `<div class="pic"><div class="top"><button data-sc="back">◀ Back</button><span id="scWTop">${esc(name)}</span><button data-sc="wsnd" id="scWSnd" hidden></button><button data-sc="next" id="scWNext" hidden>Next ▶</button></div><img id="scWImg" alt=""><img id="scWImg2" alt=""><div class="note" id="scWNote">Getting the picture…</div><div class="scFeed" id="scWFeed"></div></div>
       <div class="emo">${EMOS.map(e => `<button data-sc="cheer" data-e="${e}">${emH(e)}</button>`).join('')}</div>
       <form class="bar" data-sc="say"><input id="scWText" maxlength="140" autocomplete="off" enterkeyhint="send" placeholder="${myName() ? 'Say something' : 'Your name first'}"><button type="submit">Send</button></form>`;
     document.body.appendChild(v); W = { id, name, url: '', bot: !!(liveNow.find(p => p.id === id) || {}).bot };
@@ -276,12 +278,15 @@
     const lp = liveNow.find(p => p.id === id), M = mir();
     if (M && lp && lp.v && lp.v === window.EHG.v && !Q.get('watch')) {
       let ok = false; try { ok = M.open(); } catch (e) {}
-      if (ok) { W.mir = true; W.how = 'redraw'; v.classList.add('mir'); document.body.classList.add('ehWatch'); const sv = E('scView'); if (sv && !sv.hidden) { sv.hidden = true; W.list = true; } const me = W; setTimeout(() => { if (W === me && me.mir && !M.stat().ready) { mirOff(me); if (me.abort) me.abort(); } }, 7000); }
+      if (ok) { W.mir = true; W.how = 'redraw'; v.classList.add('mir'); document.body.classList.add('ehWatch'); wsndLab(); const sv = E('scView'); if (sv && !sv.hidden) { sv.hidden = true; W.list = true; } const me = W; setTimeout(() => { if (W === me && me.mir && !M.stat().ready) { mirOff(me); if (me.abort) me.abort(); } }, 7000); }
     }
     call('/cheer', { to: id, e: '👀', name: myName(), w: wid }).catch(() => {});
     loop(W); poll();
   }
   const mir = () => { try { return window.EHG && window.EHG.mirror; } catch (e) { return null; } };
+  /* 2026-11-30: watching is silent unless the watcher turns the sound on here (Nathan: "the music kept playing. it wouldn't stop").
+     Only the redrawn game has sound; the picture fallback never had any, so the button hides there. */
+  function wsndLab() { const b = E('scWSnd'), M = mir(); if (!b) return; const can = !!(W && W.mir && M && M.snd); b.hidden = !can; if (!can) return; const on = !!M.snd(); b.textContent = on ? '🔊 On' : '🔇 Off'; b.setAttribute('aria-label', on ? 'Sound is on. Tap to turn it off.' : 'Sound is off. Tap to turn it on.'); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
   /* ---- one tile of the wall: open that game by itself, no buttons, silent until the tile is clicked ---- */
   if (SEE) {
     document.body.classList.add('ehWall'); let snd = false;
@@ -293,7 +298,7 @@
       if (lp && (m === 'title' || m === 'end')) openWatch(lp.id, lp.name); else if (Date.now() - polledAt > 1500) poll();
     }, 700);
   }
-  function mirOff(me) { try { mir().close(); } catch (e) {} document.body.classList.remove('ehWatch'); me.mir = false; me.how = 'stream'; const v = E('scWatch'); if (v) v.classList.remove('mir'); }   // back to pictures
+  function mirOff(me) { try { mir().close(); } catch (e) {} document.body.classList.remove('ehWatch'); me.mir = false; me.how = 'stream'; const v = E('scWatch'); if (v) v.classList.remove('mir'); wsndLab(); }   // back to pictures
   function closeWatch() { const w = W; W = null; if (w) { if (w.mir) mirOff(w); if (w.list && E('scView')) E('scView').hidden = false; if (w.abort) w.abort(); if (w.url) URL.revokeObjectURL(w.url); } const v = E('scWatch'); if (v) v.remove(); }
   /* The pictures are pushed on one connection as they arrive (smooth, about 10 a second). If that connection does not
      deliver (an in-between box holding the data back, or an old browser), ask for one picture at a time instead. */
@@ -490,6 +495,7 @@
     if (k === 'rename') { ls.set('eh-name', ''); draw(); E('scText').focus(); }
     if (k === 'watch') openWatch(d.id, d.name);
     if (k === 'back') { closeWatch(); if (viewOpen()) draw(); }
+    if (k === 'wsnd') { const M = mir(); if (M && M.setSnd && W && W.mir) { M.setSnd(!M.snd()); wsndLab(); } }
     if (k === 'upd') { let q; try { q = new URLSearchParams(location.search); } catch (err) { q = new URLSearchParams(); } q.set('u', String(Date.now())); location.replace(location.pathname + '?' + q.toString()); }
     if (k === 'next2') { const cur = W && W.id, l = liveNow.filter(p => !p.me && p.id !== cur); closeWatch(); if (l.length) openWatch(l[0].id, l[0].name); else openView(); }
     if (k === 'play') { closeWatch(); if (E('scView')) E('scView').hidden = true; const sb = E('startBtn'); if (sb) sb.click(); }
