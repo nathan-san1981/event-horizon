@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Event Horizon: live wall</title>
+<link rel="icon" href="icon-64.png"><link rel="stylesheet" href="fonts.css">
+<style>
+html,body{margin:0;height:100%;background:#05040a;color:#e9e4f7;font-family:'Chakra Petch',system-ui,sans-serif;overflow:hidden}
+header{height:44px;display:flex;align-items:center;gap:14px;padding:0 16px;font-size:15px;box-sizing:border-box}
+header b{font-family:'Syne',sans-serif;letter-spacing:.1em}
+header span{color:#a8a0c4}
+header .hint{margin-left:auto;font-size:13px}
+#grid{position:absolute;inset:44px 0 0 0;display:flex;flex-wrap:wrap;justify-content:center;align-content:center;gap:10px;padding:10px;box-sizing:border-box}
+.tile{position:relative;border-radius:14px;overflow:hidden;background:#0b0a14;box-shadow:0 0 0 1px #2a2540;transition:opacity 1s}
+.tile iframe{border:0;width:100%;height:100%;display:block}
+.tile.gone{opacity:.4}
+#none[hidden]{display:none}
+#none{position:absolute;inset:44px 0 0 0;display:grid;place-items:center;text-align:center;color:#a8a0c4;font-size:18px;line-height:1.7}
+</style></head><body>
+<header><b>EVENT HORIZON</b><span id="count"></span><span class="hint">Games show up here by themselves · click a game to hear it</span></header>
+<div id="grid"></div>
+<div id="none" hidden>Nobody is playing right now.<br>When somebody starts a run, it shows up here by itself.</div>
+<script>
+/* The wall: every game being played right now, side by side, each redrawn live in its own tile (the same way one phone
+   watches another). For a big screen at home. It only reads the public list of live games. */
+(function () {
+  const Q = new URLSearchParams(location.search), tb = Q.get('board') || '';
+  const API = (/^http:\/\/127\.0\.0\.1:\d+$/.test(tb) ? tb : 'https://beelink.tailcc6b31.ts.net/eh-board') + '/api';
+  const MAX = Math.max(1, Math.min(8, +Q.get('max') || 6));
+  const grid = document.getElementById('grid'), tiles = new Map();
+  function layout() {                                   // the biggest phone-shaped tiles that fit
+    const n = tiles.size; if (!n) return; const W = grid.clientWidth - 20, H = grid.clientHeight - 20, R = 9 / 19.5; let bw = 0, bh = 0;
+    for (let rows = 1; rows <= n; rows++) { const cols = Math.ceil(n / rows); let h = (H - (rows - 1) * 10) / rows, w = h * R; if (w * cols + (cols - 1) * 10 > W) { w = (W - (cols - 1) * 10) / cols; h = w / R; } if (w > bw) { bw = w; bh = h; } }
+    for (const t of tiles.values()) { t.el.style.width = Math.floor(bw) + 'px'; t.el.style.height = Math.floor(bh) + 'px'; }
+  }
+  async function tick() {
+    let live = null; try { live = (await (await fetch(API + '/chat?since=999999999')).json()).live || []; } catch (e) {}
+    if (live) {
+      const now = Date.now(), ids = new Set(live.map(p => p.id));
+      for (const p of live) {
+        if (tiles.has(p.id)) { tiles.get(p.id).seen = now; continue; }
+        if (tiles.size >= MAX) {                          // full: a person takes a computer player's tile, never the other way round
+          const v = p.bot ? null : [...tiles].find(([, t]) => t.bot); if (!v) continue; v[1].el.remove(); tiles.delete(v[0]);
+        }
+        const el = document.createElement('div'); el.className = 'tile'; const f = document.createElement('iframe');
+        f.src = 'index.html?intro=off&see=' + encodeURIComponent(p.id) + (tb ? '&board=' + encodeURIComponent(tb) : ''); f.allow = 'autoplay'; f.title = (p.bot ? '🤖 ' : '') + (p.name || 'A game');
+        el.appendChild(f); grid.appendChild(el); tiles.set(p.id, { el, seen: now, bot: !!p.bot });
+      }
+      for (const [id, t] of tiles) { if (ids.has(id)) continue; t.el.classList.add('gone'); if (now - t.seen > 9000) { t.el.remove(); tiles.delete(id); } }
+      document.getElementById('none').hidden = tiles.size > 0;
+      document.getElementById('count').textContent = tiles.size ? tiles.size + (tiles.size === 1 ? ' game live' : ' games live') : '';
+      layout();
+    }
+    setTimeout(tick, 3000);
+  }
+  addEventListener('resize', layout); tick();
+})();
+</script></body></html>

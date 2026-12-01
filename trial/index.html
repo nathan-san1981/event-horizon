@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#05040a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-64.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Event Horizon">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>TRIAL · Event Horizon</title>
+
+<link rel="stylesheet" href="fonts.css">
+<style>
+/* v18 (2026-11-28): the Nate Bloom "Bloom" intro (from the Nate Bloom Box power-on screen) plays every time the game is opened,
+   never on "Play again". Pure CSS so it starts the moment the page appears; bloom.js adds the Petals sound and tap-to-skip. */
+#nbIntro{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 45%,#1b1730 0%,#0b0b10 65%);
+  font-family:Inter,system-ui,"Noto Sans",sans-serif;animation:nbOut 7s both;--acc:#c9b6ff;--sun:#f6ad55;--ink:#f2efe8}
+#nbIntro.skip{animation:nbSkip .45s both}
+#nbIntro .stack{display:grid;justify-items:center;gap:min(4.5vw,3vh)}
+#nbIntro .logo{width:min(46vw,30vh);height:min(46vw,30vh);overflow:visible}
+#nbIntro circle.r{fill:none;stroke:var(--acc);stroke-width:14;transform-origin:256px 256px;opacity:0;animation:nbRing 7s both}
+#nbIntro circle.c{fill:var(--sun);transform-origin:256px 256px;transform:scale(0);animation:nbDot 7s both}
+#nbIntro .glow{position:fixed;inset:0;background:radial-gradient(circle at 50% 42%,rgba(201,182,255,.35),transparent 45%);opacity:0;animation:nbGlow 7s both}
+#nbIntro .word{font-weight:600;font-size:min(10vw,6vh);letter-spacing:.02em;color:var(--ink);opacity:0;animation:nbFade 7s both}
+#nbIntro .word span{color:var(--acc)}
+#nbIntro .word.sub{font-size:min(4vw,2.4vh);font-weight:500;color:#a4a7ae;letter-spacing:.24em;text-transform:uppercase;margin-top:-1vh}
+#nbIntro .bar{width:min(50vw,32vh);height:3px;background:#26232f;border-radius:3px;overflow:hidden;opacity:0;animation:nbFade 7s both}
+#nbIntro .bar i{display:block;height:100%;width:100%;background:var(--acc);transform-origin:left;transform:scaleX(0);animation:nbBar 7s both}
+@keyframes nbDot{0%{transform:scale(0)}8%{transform:scale(1.15)}12%,100%{transform:scale(1)}}
+@keyframes nbRing{0%,6%{opacity:0;transform:scale(.3) rotate(-40deg)}30%,100%{opacity:1;transform:none}}
+@keyframes nbFade{0%,30%{opacity:0;transform:translateY(1vh)}42%,100%{opacity:1;transform:none}}
+@keyframes nbBar{0%,35%{transform:scaleX(0)}90%,100%{transform:scaleX(1)}}
+@keyframes nbGlow{0%,30%{opacity:0}33%{opacity:1}70%,100%{opacity:.25}}
+@keyframes nbOut{0%,93%{opacity:1;visibility:visible}100%{opacity:0;visibility:hidden}}
+@keyframes nbSkip{to{opacity:0;visibility:hidden}}
+/* waiting for the first tap (phones only allow sound after one): everything holds at the start, a dot pulses */
+#nbIntro.wait{animation:nbWaitOut 60s both}
+#nbIntro.wait *{animation-play-state:paused!important}
+#nbIntro .tap{position:fixed;left:0;right:0;top:50%;display:none;justify-items:center;gap:22px;transform:translateY(-50%);color:#a4a7ae;font-size:min(4.2vw,2.4vh);letter-spacing:.24em;text-transform:uppercase}
+#nbIntro.wait .tap{display:grid}
+#nbIntro.wait .tap b{width:min(10vw,6vh);height:min(10vw,6vh);border-radius:50%;background:var(--sun);animation:nbPulse 1.6s ease-in-out infinite!important;animation-play-state:running!important}
+@keyframes nbPulse{0%,100%{transform:scale(.8);opacity:.75}50%{transform:scale(1);opacity:1}}
+@keyframes nbWaitOut{0%,97%{opacity:1;visibility:visible}100%{opacity:0;visibility:hidden}}
+@media (prefers-reduced-motion:reduce){#nbIntro{animation-duration:2.5s}}
+</style>
+<div id="nbIntro" class="wait" aria-label="Nate Bloom presents">
+  <div class="tap"><b></b>Tap to start</div>
+  <div class="glow"></div>
+  <div class="stack">
+    <svg class="logo" viewBox="0 0 512 512" aria-hidden="true">
+      <circle class="r" cx="331" cy="256" r="92" style="animation-delay:.0s"/><circle class="r" cx="309" cy="309" r="92" style="animation-delay:.12s"/>
+      <circle class="r" cx="256" cy="331" r="92" style="animation-delay:.24s"/><circle class="r" cx="203" cy="309" r="92" style="animation-delay:.36s"/>
+      <circle class="r" cx="181" cy="256" r="92" style="animation-delay:.48s"/><circle class="r" cx="203" cy="203" r="92" style="animation-delay:.6s"/>
+      <circle class="r" cx="256" cy="181" r="92" style="animation-delay:.72s"/><circle class="r" cx="309" cy="203" r="92" style="animation-delay:.84s"/>
+      <circle class="c" cx="256" cy="256" r="48"/>
+    </svg>
+    <div class="word">Nate <span>Bloom</span></div>
+    <div class="word sub">presents</div>
+    <div class="bar"><i></i></div>
+  </div>
+</div>
+<script>window.EH_TRIAL=1;window.EH_BOARD='https://127.0.0.1:1';window.EH_HEALTH_API='https://127.0.0.1:1';</script>
+<script src="tone.js"></script>
+<script src="three.min.js"></script>
+<style>
+/* Layout: one full-screen canvas, thin HUD pinned to the safe edges, overlays centred for a thumb. Single dark look by choice. */
+:root{
+  color-scheme:dark;
+  --void:#05040a; --ink:#ece6f7; --dim:#9289ad; --disk:#ffb15a; --hot:#fff1d2; --danger:#ff5d72; --cold:#7fe3ff;
+  --panel:rgba(12,9,22,.86); --line:rgba(236,230,247,.16);
+  --display:'Syne',ui-sans-serif,system-ui,sans-serif;
+  --hud:'Chakra Petch',ui-monospace,'SF Mono',Menlo,monospace;
+}
+html,body{height:100%;margin:0;background:var(--void);color:var(--ink);overflow:hidden;overscroll-behavior:none}
+body{font-family:var(--hud);-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+[hidden]{display:none!important}
+button{font:inherit;color:inherit;touch-action:manipulation;cursor:pointer}
+button:focus-visible{outline:2px solid var(--cold);outline-offset:3px}
+
+#hud{position:fixed;inset:0;pointer-events:none;font-variant-numeric:tabular-nums}
+.top{position:absolute;top:0;left:0;right:0;padding-top:calc(env(safe-area-inset-top,0px) + 8px);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.xpbar{height:6px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden}
+.xpbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--cold),#c9a6ff)}
+.row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-top:8px}
+.lab{display:block;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.val{font-size:15px;font-weight:600}
+.clock{text-align:center}
+.clock .val{font-size:30px;line-height:1;font-weight:600}
+.clock .out{font-size:12px;color:var(--dim);margin-top:4px}
+.side{min-width:76px}
+.side.r{text-align:right}
+.bottom{position:absolute;bottom:0;left:0;right:0;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 12px);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  display:flex;flex-direction:column;gap:6px}
+.endnow{text-align:center;font-size:12px;letter-spacing:.06em;color:var(--disk)}
+.dil{text-align:center;font-size:13px;color:var(--dim)}
+.dil b{color:var(--hot);font-size:17px;font-weight:600}
+.clock .out{font-size:14px;color:var(--hot)}
+.pull{display:flex;align-items:center;gap:10px;font-size:11px;color:var(--dim);letter-spacing:.08em;text-transform:uppercase}
+.pull .bar{flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden}
+.pull .bar i{display:block;height:100%;width:0;background:var(--disk)}
+.pull.lost .bar i{background:var(--danger)}
+.pull.lost{color:var(--danger)}
+.btns{position:absolute;right:max(12px,env(safe-area-inset-right,0px));top:calc(env(safe-area-inset-top,0px) + 70px);display:flex;flex-direction:column;gap:8px;pointer-events:auto}
+.icon{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:rgba(12,9,22,.55);font-size:13px}
+
+.overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:5;
+  padding:calc(env(safe-area-inset-top,0px) + 24px) max(16px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 24px) max(16px,env(safe-area-inset-left,0px))}
+.card{width:100%;max-width:420px;display:flex;flex-direction:column;gap:16px;text-align:center}
+.title{font-family:var(--display);font-weight:800;font-size:clamp(36px,11vw,64px);line-height:.92;letter-spacing:.02em;margin:0;text-wrap:balance;
+  background:linear-gradient(180deg,var(--hot),var(--disk) 70%,#c4572f);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lede{font-size:16px;line-height:1.5;color:var(--ink);margin:0;text-wrap:balance;text-shadow:0 1px 8px #000,0 0 2px #000}
+#start .small{color:var(--ink);text-shadow:0 1px 8px #000,0 0 2px #000}
+.small{font-size:13px;line-height:1.5;color:var(--dim);margin:0}
+.go{border:0;border-radius:999px;padding:16px 24px;font-size:18px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;
+  background:var(--disk);color:#1a0d02}
+.go:active{transform:scale(.98)}
+.ghost{border:1px solid var(--line);border-radius:999px;padding:12px 20px;background:transparent;font-size:15px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;text-align:left}
+.stats div{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.stats b{display:block;font-size:20px;font-weight:600;margin-top:2px}
+.dim-bg{background:var(--panel)}
+.big{font-family:var(--display);font-weight:800;font-size:clamp(28px,9vw,40px);margin:0;text-wrap:balance;line-height:1.05}
+.picks{display:flex;flex-direction:column;gap:10px}
+.pick{display:flex;gap:14px;align-items:center;text-align:left;border:1px solid var(--line);border-radius:14px;padding:14px;background:rgba(255,255,255,.04)}
+.pick:active{background:rgba(255,177,90,.14)}
+.pick .glyph{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-size:20px;background:rgba(255,177,90,.14);color:var(--disk);font-weight:600}
+.pick b{display:block;font-size:16px}
+.pick span{font-size:13px;color:var(--dim);line-height:1.4}
+.pick em{font-style:normal;color:var(--cold);font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+.best{color:var(--disk)}
+.skip{position:fixed;z-index:4;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 16px);background:rgba(12,9,22,.55);color:var(--ink)}
+@media (prefers-reduced-motion:reduce){.go:active{transform:none}}
+</style>
+
+<canvas id="c" aria-label="A glowing worm falling toward a black hole"></canvas>
+
+<div id="hud" hidden>
+  <div class="top">
+    <div class="xpbar"><i id="xpFill"></i></div>
+    <div class="row">
+      <div class="side"><span class="lab">World</span><span class="val" id="dist">1 / 10</span></div>
+      <div class="clock"><span class="lab">Your clock</span><div class="val" id="tMe">0:00.0</div><div class="out">outside <span id="tOut">0 s</span></div></div>
+      <div class="side r"><span class="lab">Level</span><span class="val" id="lvl">1</span></div>
+    </div>
+  </div>
+  <div class="btns">
+    <button class="icon" id="pauseBtn" aria-label="Pause">II</button>
+    <button class="icon" id="muteBtn" aria-label="Turn music off">♪</button>
+  </div>
+  <div class="bottom">
+    <div class="endnow" id="endNow">Ending 1: Placeholder City</div>
+    <div class="dil"><span>1 second here =</span> <b id="dilRate">17 min</b> <span>outside</span></div>
+    <div class="pull" id="pullRow" hidden><span id="pullLab">Pull</span><span class="bar"><i id="pullFill"></i></span><span id="vesc">esc 0.27c</span></div>
+  </div>
+</div>
+
+<button id="skipBtn" class="ghost skip" hidden>The End: Exit</button>
+
+<div id="start" class="overlay">
+  <div class="card">
+    <h1 class="title">EVENT<br>HORIZON</h1>
+    <p class="lede">Your ship fell into a black hole. Inside, time runs strange and the dark is full of things that want you. Blast them, grab the loot, and see how long you can last.</p>
+    <p class="small">Drag anywhere to move. You shoot by yourself. Gems level you up: pick new weapons and powers. The longer you live, the weirder it gets.</p>
+    <p class="small">When you die, you see where your time would have taken you. There are 10 endings.</p>
+    <button class="go" id="startBtn">Start falling</button>
+    <p class="small" id="bestLine"></p>
+  </div>
+</div>
+
+<div id="level" class="overlay dim-bg" hidden>
+  <div class="card">
+    <p class="big">Level <span id="lvlNum">2</span></p>
+    <p class="small">Choose one. The fall keeps going after.</p>
+    <div class="picks" id="picks"></div>
+  </div>
+</div>
+
+<div id="pause" class="overlay dim-bg" hidden>
+  <div class="card">
+    <p class="big">Paused</p>
+    <p class="small">Time stops for you. It doesn't for the hole, but we'll pretend.</p>
+    <button class="go" id="resumeBtn">Keep falling</button>
+    <button class="ghost" id="quitBtn">Give up</button>
+  </div>
+</div>
+
+<div id="end" class="overlay dim-bg" hidden>
+  <div class="card">
+    <p class="big" id="endTitle">You crossed the event horizon.</p>
+    <p class="small" id="endText"></p>
+    <p class="lede best" id="endingLine"></p>
+    <p class="small" id="nextLine"></p>
+    <div class="stats">
+      <div><span class="lab">You lived</span><b id="eMe">0:00</b></div>
+      <div><span class="lab">Outside saw</span><b id="eOut">0:00</b></div>
+      <div><span class="lab">Best</span><b id="eBest" class="best">0:00</b></div>
+      <div><span class="lab">Wrecks / level</span><b id="eKills">0 / 1</b></div>
+    </div>
+    <button class="go" id="againBtn">Fall again</button>
+  </div>
+</div>
+
+<script src="eh-1.js?v=518dd51a"></script>
+<script src="eh-2.js?v=08caab7b"></script>
+<script src="eh-3.js?v=01de1278"></script>
+<script src="eh-home.js?v=3ac8e63f"></script>
+<script src="eh-board.js?v=cad8f458"></script>
+<script src="eh-social.js?v=28fa7cef"></script>
+<script src="eh-health.js?v=5703e55f"></script>
