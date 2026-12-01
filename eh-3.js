@@ -3402,13 +3402,13 @@ function duelStart(){
     phs:['sweep'],blocked:0,dealt:0,spawnTry:0,maxShots:0,hurt:0,won:false,flash:0,shake:0,pull:0,hitF:0,fitT:0,en0:G.en.length};
   const D=G.duel,p=G.p;duelFit();D.bv=D.pv=D.V/2;
   DU.stars=[];for(let i=0;i<90;i++)DU.stars.push([Math.random()*100,Math.random(),.3+Math.random()*1.7]);
-  duelArt(K.art);G.eb=[];try{$('g3t').style.opacity='.45'}catch(e){}                       // the clock dims: it stands still until you are back
+  duelArt(K.art);G.eb=[];                                                          // 2026-11-30 evening, Nathan: "keep time going": the clock runs on in a duel
   flashAt(p.x,2,p.z,36,0xffffff,.5);burst(p.x,2,p.z,0xffffff,60,36);burst(p.x,2,p.z,0xb090ff,40,26);sfx('hole');G.shake=Math.max(G.shake||0,.6);
-  banner(K.n,n===0?'the clock stops while you fight':rt?'something is very wrong…':'it is flattening space…',K.n.length>9?'':'long',2.4);
+  banner(K.n,rt?'something is very wrong…':'it is flattening space…',K.n.length>9?'':'long',2.4);
   DU.log.push({at:Date.now(),k:K.n,rt:!!rt,start:+G.t.toFixed(2),dps:+dps.toFixed(1),hp:+hp.toFixed(0),int:+D.int.toFixed(2)})}
 function duelFinish(won,died){
   const D=G.duel;if(!D)return;G.duel=null;duelReset();show('g3boss',false);G.boss=null;const p=G.p;
-  G._dW=0;G.bossT=Math.max(G.bossT||0,25);                                       // no normal boss for 25 s after a duel
+  G._dW=0;G.bossT=Math.max(G.bossT||0,25);G._dNext=Math.max(G._dNext||0,G.t+DUEL_EVERY);      // the next duel: a minute of normal play after this one                                       // no normal boss for 25 s after a duel
   if(!died){
     for(const e of G.en){if(e.dead||e.boss!==undefined)continue;const dx=e.x-p.x,dz=e.z-p.z,d=Math.hypot(dx,dz)||1;if(d<26){e.x=p.x+dx/d*26;e.z=p.z+dz/d*26}}
     G.inv=Math.max(G.inv||0,2);G.eb=[];
@@ -3478,7 +3478,7 @@ function duelStep(dt){
   if(G.dead){duelFinish(false,true);return}
   if(D.phs[D.phs.length-1]!==D.ph)D.phs.push(D.ph);
   D.fitT-=dt;if(D.fitT<=0){D.fitT=.5;duelFit()}
-  G.time+=dt;                                                 // the run's clock (G.t) STANDS STILL during a duel: a duel can't be used to run time off the clock
+  G.t+=dt;G.time+=dt;                                         // the run's clock keeps going
   if(G.inv>0)G.inv-=dt;if(G.hurtT>0)G.hurtT-=dt;if(G.banT>0){G.banT-=dt;if(G.banT<=0)g3ban.hidden=true}if(G.od>0)G.od-=dt;
   D.flash=Math.max(0,D.flash-dt);D.shake=Math.max(0,D.shake-dt);if(D.hitF>0)D.hitF-=dt;
   for(const s of D.spark)s.t-=dt;D.spark=D.spark.filter(s=>s.t>0);for(const s of D.boom)s.t-=dt;D.boom=D.boom.filter(s=>s.t>0);
@@ -3866,12 +3866,12 @@ function dwFit(D){
 function dwShow(){
   const c=duelCanvas();dwBg().hidden=false;c.hidden=false;DW.shown=true;
   if(!DU.stars||!DU.stars.length){DU.stars=[];for(let i=0;i<90;i++)DU.stars.push([Math.random()*100,Math.random(),.3+Math.random()*1.7])}
-  try{show('g3boss',true);$('g3t').style.opacity='.45'}catch(e){}}      // the clock stands still in a duel: dimmed, as on the player's phone
+  try{show('g3boss',true)}catch(e){}}
 function dwEnd(){
   const D=DW.D;DW.D=null;if(!DW.shown)return;DW.shown=false;
   try{const c=DU.cv;c.hidden=true;duelSq([c],1,0);c.style.left='0px';c.style.right='0px';c.style.width='100%';DU.line.style.opacity=0}catch(e){}
   try{dwBg().hidden=true}catch(e){}
-  try{if(!G||!G.boss)show('g3boss',false);$('g3t').style.opacity=''}catch(e){}
+  try{if(!G||!G.boss)show('g3boss',false)}catch(e){}
   DW.k=-1;DW.broke=0}
 function dwTake(st){
   const du=st&&st.du;
@@ -4162,5 +4162,5 @@ if(location.hostname==='127.0.0.1')window.EH18=()=>{const D=DR,h=D&&D.hole;retur
   hole:h?{ch:h.ci==null?'':D.pre.ch[h.ci].id,t:+h.t.toFixed(1),started:!!h.started,done:!!h.done,dead:!!h.dead,vt:+h.v.currentTime.toFixed(2),snd:!!h.src,drift:h.src?+((h.P.ctx.currentTime-h.a0)-holePos(h)).toFixed(3):null,ctx:h.P.ctx?h.P.ctx.state:'',txt:h.cap.textContent,win:!!h.win,exit:!!h.exit}:null,wake:D&&D.v?+D.v.currentTime.toFixed(2):null,wakeEnded:!!(D&&D.v&&D.v.ended)}};
 
 requestAnimationFrame(frame);
-window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||'',kills:+S.kills||0,lvl:+S.lvl||1,bosses:G?Math.max(0,G.bossN-(G.boss?1:0)):0}:null,chars:CHARS,v:'6282d93c60',mirror:{snap:mirSnap,open:mirOpen,feed:mirFeed,close:mirClose,snd:mirSnd,setSnd:mirSetSnd,failed:()=>MIR.failed,stat:()=>({on:MIR.on,ready:MIR.ready,drawn:MIR.drawn,got:MIR.got,applied:MIR.applied,lead:+(MIR.newest-MIR.lt).toFixed(3),q:MIR.q.length,err:MIR.err,why:MIR.lastErr||'',r:+MIR.r.toFixed(2),hold:MIR.lastMode})},mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills,bosses:Math.max(0,G.bossN-(G.boss?1:0)),won:!!G.won}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},chest:n=>{if(G)G.openChest=n||1},loot:()=>({n:LOOT.rows.length,t:+LOOT.t.toFixed(2),dur:LOOT.dur,head:LOOT.head,rows:LOOT.rows.map(r=>r.g+' '+r.n+(r.tag?' · '+r.tag:''))}),god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t},boss:()=>{if(G)G.bossT=0},mfail:()=>{MIR.failed=true},noauto:()=>{if(G)G.autoPick=false},snd:()=>{try{return [Tone.Transport.state,!!Music.ready,Music.src,!!Music.asleep,Tone.getContext().rawContext.state,!!(iosA&&!iosA.paused)]}catch(e){return [String(e)]}},st:()=>G?{px:+G.p.x.toFixed(2),pz:+G.p.z.toFixed(2),hp:Math.round(G.p.hp),en:G.en.length,t:+G.t.toFixed(2),time:+G.time.toFixed(3),lvl:G.lvl,kills:G.kills,boss:!!G.boss,gm:G.gm.length,b:G.b.length,eb:G.eb.length,pk:G.pk.length,w:Object.keys(G.w).join(','),bt:G.btT>0,star:G.starT>0,nuke:!!G.nuke,sup:G.sup?G.sup.length:0,supC:G.supC||0,dead:!!G.dead,mode}:null,ens:()=>G?G.en.filter(e=>e._i).slice(0,4000).map(e=>[e._i,+e.x.toFixed(2),+e.z.toFixed(2),e.t,e.el?1:0,e.child?1:0,+(e.s||0).toFixed(2),+(e.hp/e.max).toFixed(2)]):[]}:{})};
+window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||'',kills:+S.kills||0,lvl:+S.lvl||1,bosses:G?Math.max(0,G.bossN-(G.boss?1:0)):0}:null,chars:CHARS,v:'a5d4bfd3fa',mirror:{snap:mirSnap,open:mirOpen,feed:mirFeed,close:mirClose,snd:mirSnd,setSnd:mirSetSnd,failed:()=>MIR.failed,stat:()=>({on:MIR.on,ready:MIR.ready,drawn:MIR.drawn,got:MIR.got,applied:MIR.applied,lead:+(MIR.newest-MIR.lt).toFixed(3),q:MIR.q.length,err:MIR.err,why:MIR.lastErr||'',r:+MIR.r.toFixed(2),hold:MIR.lastMode})},mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills,bosses:Math.max(0,G.bossN-(G.boss?1:0)),won:!!G.won}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},chest:n=>{if(G)G.openChest=n||1},loot:()=>({n:LOOT.rows.length,t:+LOOT.t.toFixed(2),dur:LOOT.dur,head:LOOT.head,rows:LOOT.rows.map(r=>r.g+' '+r.n+(r.tag?' · '+r.tag:''))}),god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t},boss:()=>{if(G)G.bossT=0},mfail:()=>{MIR.failed=true},noauto:()=>{if(G)G.autoPick=false},snd:()=>{try{return [Tone.Transport.state,!!Music.ready,Music.src,!!Music.asleep,Tone.getContext().rawContext.state,!!(iosA&&!iosA.paused)]}catch(e){return [String(e)]}},st:()=>G?{px:+G.p.x.toFixed(2),pz:+G.p.z.toFixed(2),hp:Math.round(G.p.hp),en:G.en.length,t:+G.t.toFixed(2),time:+G.time.toFixed(3),lvl:G.lvl,kills:G.kills,boss:!!G.boss,gm:G.gm.length,b:G.b.length,eb:G.eb.length,pk:G.pk.length,w:Object.keys(G.w).join(','),bt:G.btT>0,star:G.starT>0,nuke:!!G.nuke,sup:G.sup?G.sup.length:0,supC:G.supC||0,dead:!!G.dead,mode}:null,ens:()=>G?G.en.filter(e=>e._i).slice(0,4000).map(e=>[e._i,+e.x.toFixed(2),+e.z.toFixed(2),e.t,e.el?1:0,e.child?1:0,+(e.s||0).toFixed(2),+(e.hp/e.max).toFixed(2)]):[]}:{})};
 })();
