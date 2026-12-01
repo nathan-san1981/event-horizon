@@ -1541,7 +1541,7 @@ function addNum(x,y,z,v,crit,col){if(G.dn.length>34){if(!crit&&!col&&v<40)return
 function spawnE(ti,x,z,child,elite){
   const T=ET[ti],p=G.p;
   if(x===undefined){const a=rand(0,TAU),d=rand(46,62);x=p.x+Math.cos(a)*d;z=p.z+Math.sin(a)*d*1.15}
-  const el=elite||(!child&&G.t>25&&Math.random()<DIF.el);
+  const el=elite||(!child&&G.t>60&&Math.random()<DIF.el);
   const hp=T.hp*(1+G.t/DIF.hpA+Math.pow(G.t/DIF.hpB,2))*(el?7:1)*PW();
   G.en.push({t:ti,x,z,y:T.dark?3.5:T.r,hp,max:hp,r:T.r,s:el?1.7:1,el,child,rot:rand(0,TAU),fl:0,kx:0,kz:0,cd:rand(1,3),sg:Math.random()<.5?1:-1,fuse:0,ph:rand(0,TAU)})}
 function pickType(){let s=0;const av=[];for(let i=0;i<ET.length;i++){const T=ET[i];if(G.t>=T.from){const w=T.w*(i===0?Math.max(.35,1-G.t/420):1);av.push([i,w]);s+=w}}
@@ -1774,22 +1774,23 @@ const SING_T=335;
 function singD(t){return G&&G.beyond?999:Math.max(0,(SING_T-t)*1.1)}
 const PH=[ // what reality does as you sink (seconds lived)
   {t:40, n:'GRAVITY WAVES',d:'spacetime ripples and shoves everything'},
-  {t:70, n:'REDSHIFT',d:'blue = coming at you, red = moving away'},
+  // 2026-12-01, Nathan: "what is this redshft bullhit" / "fix it ... it was annnoying": the REDSHIFT stage (monsters flickering
+  // blue/red by direction, from 1:10) is gone, banner and colours both.
   {t:100,n:'FRAME DRAGGING',d:'space itself is spinning'},
   {t:130,n:'TIDAL STRETCH',d:'everything stretches toward the singularity'},
-  {t:160,n:'TIME POCKETS',d:'blue bubbles slow time, red ones speed it up'},
+  // 2026-12-01, Nathan (watching a friend): "time pockets now": the TIME POCKETS stage (bubbles that slow / speed time, from 2:40) is gone too.
   {t:195,n:'REALITY SPLITS',d:'light lags behind. echoes cannot hurt you'},
   {t:230,n:'SPACE FOLDS',d:'wormholes link two places'},
   {t:270,n:'CAUSALITY BREAKS',d:'time skips back. your past self fights too'},
   {t:320,n:'THE SINGULARITY',d:'it is right in front of you'}];
 const ramp=(t,a,b)=>clamp((t-a)/(b-a),0,1);
-function phys(){const t=G.t;return {wave:t>=40,dop:ramp(t,70,85),drag:ramp(t,100,130),tide:ramp(t,130,170),pock:t>=160,split:ramp(t,195,240),fold:t>=230,caus:t>=270,sing:G.beyond?0:ramp(t,320,335)}}
+function phys(){const t=G.t;return {wave:t>=40,dop:0,drag:ramp(t,100,130),tide:ramp(t,130,170),pock:false,split:ramp(t,195,240),fold:t>=230,caus:t>=270,sing:G.beyond?0:ramp(t,320,335)}}
 function g3Update(dt,rdt){
   const p=G.p,P=R3.pool;
   G.dnF=0;
   if(!G.dead){G.t+=dt;G.rate=Math.exp(G.t/23);G.out+=dt*G.rate}
   G.time+=dt;
-  const sr=clamp((G.t-40)/280,0,1);G.sr=sr;G.hdm=(1+G.t/DIF.hd)*(G.beyond?1+Math.max(0,G.t-335)/DIF.bdm:1)*DIF.hk;const F=G.F=phys();
+  const sr=clamp((G.t-40)/280,0,1);G.sr=sr;G.ez=G.beyond?1:.6+.4*clamp((G.t-50)/40,0,1);G.hdm=G.ez*(1+G.t/DIF.hd)*(G.beyond?1+Math.max(0,G.t-335)/DIF.bdm:1)*DIF.hk;const F=G.F=phys();
   if(G.od>0)G.od-=dt;if(G.slowT>0)G.slowT-=dt;if(G.inv>0)G.inv-=dt;if(G.hurtT>0)G.hurtT-=dt;G.shake=Math.max(0,G.shake-dt*2.2);G.flash=Math.max(0,G.flash-dt*1.8);
   if(G.banT>0){G.banT-=rdt;if(G.banT<=0)g3ban.hidden=true}
   if(!G.dead&&p.hp<=0)g3Die();
@@ -1804,9 +1805,9 @@ function g3Update(dt,rdt){
     p.x+=mx*G.spd*(G.starT>0?1.35:1)*dt;p.z+=mz*G.spd*(G.starT>0?1.35:1)*dt;if(Math.abs(mx)>.05)p.flip=mx<0}
   G.trail.unshift([p.x,p.z]);if(G.trail.length>220)G.trail.pop();
   // spawning: a lot of things to fight
-  if(!G.dead){const rate=Math.min(G.beyond?95:80,(4+G.t*.2+(G.t/55)**2)*DIF.sp);G.spT-=dt;let guard=0;
+  if(!G.dead){const rate=Math.min(G.beyond?95:80,(4+G.t*.2+(G.t/55)**2)*DIF.sp*(G.ez||1));G.spT-=dt;let guard=0;
     while(G.spT<=0&&guard++<90){G.spT+=1/rate;if(G.en.length<1150){if(F.fold&&G.rifts.length&&Math.random()<.3){const rf=G.rifts[(Math.random()*G.rifts.length)|0];spawnE(pickType(),rf.x+rand(-2,2),rf.z+rand(-2,2))}else spawnE(pickType())}}
-    G.waveT-=dt;if(G.waveT<=0){G.waveT=30;const n=Math.min(110,40+G.t/3|0),ti=pickType();for(let i=0;i<n;i++){const a=i/n*TAU;spawnE(ET[ti].max>150?ti:0,p.x+Math.cos(a)*38,p.z+Math.sin(a)*38)}banner('SURGE!','they are all around you','',1.3)}
+    G.waveT-=dt;if(G.waveT<=0){G.waveT=30;const n=Math.round(Math.min(110,40+G.t/3|0)*(G.ez||1)),ti=pickType();for(let i=0;i<n;i++){const a=i/n*TAU;spawnE(ET[ti].max>150?ti:0,p.x+Math.cos(a)*38,p.z+Math.sin(a)*38)}banner('SURGE!','they are all around you','',1.3)}
     if(!G.boss&&(G.t<318||G.beyond)){G.bossT-=dt;if(G.bossT<=0&&G.warn<=0){G.warn=2.6;banner('WARNING','something huge is coming','',2.6);sfx('siren')}
       if(G.warn>0){G.warn-=dt;if(G.warn<=0){spawnBoss();G.bossT=G.beyond?32:50}}}}
   // reality effects that change the rules (each one is shown and named when it starts)
@@ -4162,5 +4163,5 @@ if(location.hostname==='127.0.0.1')window.EH18=()=>{const D=DR,h=D&&D.hole;retur
   hole:h?{ch:h.ci==null?'':D.pre.ch[h.ci].id,t:+h.t.toFixed(1),started:!!h.started,done:!!h.done,dead:!!h.dead,vt:+h.v.currentTime.toFixed(2),snd:!!h.src,drift:h.src?+((h.P.ctx.currentTime-h.a0)-holePos(h)).toFixed(3):null,ctx:h.P.ctx?h.P.ctx.state:'',txt:h.cap.textContent,win:!!h.win,exit:!!h.exit}:null,wake:D&&D.v?+D.v.currentTime.toFixed(2):null,wakeEnded:!!(D&&D.v&&D.v.ended)}};
 
 requestAnimationFrame(frame);
-window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||'',kills:+S.kills||0,lvl:+S.lvl||1,bosses:G?Math.max(0,G.bossN-(G.boss?1:0)):0}:null,chars:CHARS,v:'a5d4bfd3fa',mirror:{snap:mirSnap,open:mirOpen,feed:mirFeed,close:mirClose,snd:mirSnd,setSnd:mirSetSnd,failed:()=>MIR.failed,stat:()=>({on:MIR.on,ready:MIR.ready,drawn:MIR.drawn,got:MIR.got,applied:MIR.applied,lead:+(MIR.newest-MIR.lt).toFixed(3),q:MIR.q.length,err:MIR.err,why:MIR.lastErr||'',r:+MIR.r.toFixed(2),hold:MIR.lastMode})},mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills,bosses:Math.max(0,G.bossN-(G.boss?1:0)),won:!!G.won}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},chest:n=>{if(G)G.openChest=n||1},loot:()=>({n:LOOT.rows.length,t:+LOOT.t.toFixed(2),dur:LOOT.dur,head:LOOT.head,rows:LOOT.rows.map(r=>r.g+' '+r.n+(r.tag?' · '+r.tag:''))}),god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t},boss:()=>{if(G)G.bossT=0},mfail:()=>{MIR.failed=true},noauto:()=>{if(G)G.autoPick=false},snd:()=>{try{return [Tone.Transport.state,!!Music.ready,Music.src,!!Music.asleep,Tone.getContext().rawContext.state,!!(iosA&&!iosA.paused)]}catch(e){return [String(e)]}},st:()=>G?{px:+G.p.x.toFixed(2),pz:+G.p.z.toFixed(2),hp:Math.round(G.p.hp),en:G.en.length,t:+G.t.toFixed(2),time:+G.time.toFixed(3),lvl:G.lvl,kills:G.kills,boss:!!G.boss,gm:G.gm.length,b:G.b.length,eb:G.eb.length,pk:G.pk.length,w:Object.keys(G.w).join(','),bt:G.btT>0,star:G.starT>0,nuke:!!G.nuke,sup:G.sup?G.sup.length:0,supC:G.supC||0,dead:!!G.dead,mode}:null,ens:()=>G?G.en.filter(e=>e._i).slice(0,4000).map(e=>[e._i,+e.x.toFixed(2),+e.z.toFixed(2),e.t,e.el?1:0,e.child?1:0,+(e.s||0).toFixed(2),+(e.hp/e.max).toFixed(2)]):[]}:{})};
+window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||'',kills:+S.kills||0,lvl:+S.lvl||1,bosses:G?Math.max(0,G.bossN-(G.boss?1:0)):0}:null,chars:CHARS,v:'1f6602618f',mirror:{snap:mirSnap,open:mirOpen,feed:mirFeed,close:mirClose,snd:mirSnd,setSnd:mirSetSnd,failed:()=>MIR.failed,stat:()=>({on:MIR.on,ready:MIR.ready,drawn:MIR.drawn,got:MIR.got,applied:MIR.applied,lead:+(MIR.newest-MIR.lt).toFixed(3),q:MIR.q.length,err:MIR.err,why:MIR.lastErr||'',r:+MIR.r.toFixed(2),hold:MIR.lastMode})},mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills,bosses:Math.max(0,G.bossN-(G.boss?1:0)),won:!!G.won}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},chest:n=>{if(G)G.openChest=n||1},loot:()=>({n:LOOT.rows.length,t:+LOOT.t.toFixed(2),dur:LOOT.dur,head:LOOT.head,rows:LOOT.rows.map(r=>r.g+' '+r.n+(r.tag?' · '+r.tag:''))}),god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t},boss:()=>{if(G)G.bossT=0},mfail:()=>{MIR.failed=true},noauto:()=>{if(G)G.autoPick=false},snd:()=>{try{return [Tone.Transport.state,!!Music.ready,Music.src,!!Music.asleep,Tone.getContext().rawContext.state,!!(iosA&&!iosA.paused)]}catch(e){return [String(e)]}},st:()=>G?{px:+G.p.x.toFixed(2),pz:+G.p.z.toFixed(2),hp:Math.round(G.p.hp),en:G.en.length,t:+G.t.toFixed(2),time:+G.time.toFixed(3),lvl:G.lvl,kills:G.kills,boss:!!G.boss,gm:G.gm.length,b:G.b.length,eb:G.eb.length,pk:G.pk.length,w:Object.keys(G.w).join(','),bt:G.btT>0,star:G.starT>0,nuke:!!G.nuke,sup:G.sup?G.sup.length:0,supC:G.supC||0,dead:!!G.dead,mode}:null,ens:()=>G?G.en.filter(e=>e._i).slice(0,4000).map(e=>[e._i,+e.x.toFixed(2),+e.z.toFixed(2),e.t,e.el?1:0,e.child?1:0,+(e.s||0).toFixed(2),+(e.hp/e.max).toFixed(2)]):[]}:{})};
 })();
