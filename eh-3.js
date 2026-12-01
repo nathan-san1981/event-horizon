@@ -3819,6 +3819,112 @@ function lootDraw(proj){
   addEventListener('pointerdown',()=>{if(!document.hidden)helper()},{passive:true});
 }
 
+/* ---- g22-duelwatch.js (2026-11-30): a friend watching sees the boss duel too.
+   Nathan: "show the boss duels when being the watcher". Until now the watcher's copy held still during a duel, with a note
+   ("… is in a boss duel…").
+   The player's phone: while a duel is on and somebody watches by redraw, each watch update also carries a plain description
+   of the fight (st.du: the stage, the boss, where you and every shot and beam are, its weapons' health). Numbers only.
+   The watcher's phone: draws that with the duel's own drawing code (duelDraw), on its own screen size, and moves the shots
+   along between updates. No fight runs there: it cannot hit, be hit or end anything. The 3D copy still holds still under it.
+   Nothing here runs unless somebody is watching. ---- */
+{
+const DW={D:null,at:0,shown:false,err:0,last:'',k:-1,broke:0,bg:null};
+const DW_ARR={shots:150,proj:200,beams:20,eggs:30,met:20,pool:20,hol:20,tw:10,gore:40,boom:12,spark:16,fx:30,cm:12,dr:4,mo:8,parts:8};
+const DW_DROP=new Set(['n','vq','wt','phs','log','d','hm','s','w','h','dpr','top','bot','fitT','spawnTry','dealt','blocked','saved','hurt','en0','maxShots','tt','openT']);
+const DW_DROP2=new Set(['d','hm']);      // inside a shot or a weapon only these go (a weapon's own 'w' is its kind)
+const dwR=v=>v!==v||v===Infinity||v===-Infinity?0:Math.round(v*100)/100;
+function dwPlain(v,d){
+  const t=typeof v;if(t==='number')return dwR(v);if(t==='string'||t==='boolean')return v;if(v===null||t!=='object'||d>3)return null;
+  if(Array.isArray(v)){const o=new Array(Math.min(v.length,40));for(let i=0;i<o.length;i++)o[i]=dwPlain(v[i],d+1);return o}
+  const pr=Object.getPrototypeOf(v);if(pr!==Object.prototype&&pr!==null)return null;
+  const o={};for(const k in v){if(DW_DROP2.has(k))continue;const x=dwPlain(v[k],d+1);if(x!==null)o[k]=x}return o}
+function dwPack(D){
+  const o={};
+  for(const k in D){if(DW_DROP.has(k))continue;const v=D[k],t=typeof v;
+    if(t==='number')o[k]=dwR(v);else if(t==='boolean'||t==='string')o[k]=v;
+    else if(Array.isArray(v)&&DW_ARR[k]!==undefined){const n=Math.min(v.length,DW_ARR[k]),a=new Array(n);for(let i=0;i<n;i++)a[i]=dwPlain(v[v.length-n+i],0);o[k]=a}}
+  return o}
+
+/* ---- the player's phone: add the fight to each watch update ---- */
+if(typeof mirExtra==='function'){const mx=mirExtra;mirExtra=function(st){const r=mx.apply(this,arguments);
+  try{const D=G&&G.duel;if(D&&D.ph!=='sweep'&&D.V)st.du=dwPack(D)}catch(e){}return r}}
+
+/* ---- the watcher's phone ---- */
+function dwBg(){if(DW.bg)return DW.bg;const b=document.createElement('div');b.id='dwBg';b.hidden=true;
+  b.style.cssText='position:fixed;inset:0;z-index:2;pointer-events:none;background:#05040a';const c=duelCanvas();document.body.insertBefore(b,c);return DW.bg=b}
+// the field keeps the player's shape (V wide, 100 deep); it is fitted between the boss bar and the watch screen's bottom bar
+function dwFit(D){
+  const c=duelCanvas(),dpr=Math.min(2,devicePixelRatio||1),W=innerWidth,H=innerHeight;
+  let top=D.port?150:118;try{const r=$('g3boss').getBoundingClientRect();if(r.bottom>40&&r.bottom<H*.5)top=r.bottom+8}catch(e){}
+  let bot=D.port?58:36;try{const e=document.querySelector('#scWatch .emo');if(e){const r=e.getBoundingClientRect();if(r.top>H*.5)bot=H-r.top+8}}catch(e){}
+  const room=Math.max(60,H-top-bot);let s,fw;
+  if(D.port){s=Math.min(room/100,W/D.V);fw=D.V*s}else{s=Math.min(W/100,room/D.V);fw=100*s}
+  const ox=Math.max(0,(W-fw)/2);
+  D.s=s;D.dpr=dpr;D.w=fw;D.h=H;D.top=top;D.bot=D.port?H-top-100*s:bot;
+  if(c.width!==Math.round(fw*dpr)||c.height!==Math.round(H*dpr)){c.width=Math.round(fw*dpr);c.height=Math.round(H*dpr)}
+  c.style.left=ox+'px';c.style.right='auto';c.style.width=fw+'px'}
+function dwShow(){
+  const c=duelCanvas();dwBg().hidden=false;c.hidden=false;DW.shown=true;
+  if(!DU.stars||!DU.stars.length){DU.stars=[];for(let i=0;i<90;i++)DU.stars.push([Math.random()*100,Math.random(),.3+Math.random()*1.7])}
+  try{show('g3boss',true);$('g3t').style.opacity='.45'}catch(e){}}      // the clock stands still in a duel: dimmed, as on the player's phone
+function dwEnd(){
+  const D=DW.D;DW.D=null;if(!DW.shown)return;DW.shown=false;
+  try{const c=DU.cv;c.hidden=true;duelSq([c],1,0);c.style.left='0px';c.style.right='0px';c.style.width='100%';DU.line.style.opacity=0}catch(e){}
+  try{dwBg().hidden=true}catch(e){}
+  try{if(!G||!G.boss)show('g3boss',false);$('g3t').style.opacity=''}catch(e){}
+  DW.k=-1;DW.broke=0}
+function dwTake(st){
+  const du=st&&st.du;
+  if(!du){if(DW.D)dwEnd();DW.err=0;return}
+  if(DW.err>8)return;                                      // drawing this fight failed again and again: the old note stays until it is over
+  const old=DW.D,D=Object.assign({},du);
+  for(const k in DW_ARR)if(!Array.isArray(D[k]))D[k]=[];
+  if(old&&old.k===D.k&&old.rt===D.rt){D.pu0=old.pu0;D.pv0=old.pv0;D.bu0=old.bu0;D.bv0=old.bv0}else{D.pu0=D.pu;D.pv0=D.pv;D.bu0=D.bu;D.bv0=D.bv}
+  // a few of the fight's sounds, when the watcher has the sound on
+  try{if(DW.k!==D.k*2+(D.rt?1:0)){DW.k=D.k*2+(D.rt?1:0);DW.broke=D.broke||0}
+    if((D.broke||0)>DW.broke){DW.broke=D.broke;sfx('boom');sfx('shriek')}
+    if(old&&old.ph!==D.ph){if(D.ph==='in')sfx('boss');else if(D.ph==='dying')sfx('bigboom');else if(D.ph==='open')sfx('power')}}catch(e){}
+  DW.D=D;DW.at=performance.now();if(!DW.shown)dwShow()}
+function dwStep(dt){
+  const D=DW.D;if(!D)return;
+  if(performance.now()-DW.at>2500){dwEnd();return}          // no news about the fight: back to the held picture
+  // things keep flying between updates; you and the boss glide to where the player's phone last put them
+  const mv=a=>{for(const q of a){if(q&&typeof q.u==='number'){q.u+=(q.du||0)*dt;q.v+=(q.dv||0)*dt}}};
+  mv(D.shots);mv(D.proj);mv(D.eggs);mv(D.gore);mv(D.met);mv(D.cm);
+  for(const k of ['fx','boom','spark','gore'])for(const q of D[k])if(q&&typeof q.t==='number')q.t-=dt;
+  D.fx=D.fx.filter(q=>!(q&&q.t<=0));D.boom=D.boom.filter(q=>!(q&&q.t<=0));D.spark=D.spark.filter(q=>!(q&&q.t<=0));
+  for(const m of D.beams)if(m&&m.warn>0)m.warn-=dt;
+  const q=Math.min(1,dt*12);D.pu0+=(D.pu-D.pu0)*q;D.pv0+=(D.pv-D.pv0)*q;D.bu0+=(D.bu-D.bu0)*q;D.bv0+=(D.bv-D.bv0)*q;
+  if(D.phT>0)D.phT-=dt;if(D.t>0&&(D.ph==='volley'||D.ph==='open'))D.t-=dt;
+  D.flash=Math.max(0,(D.flash||0)-dt);D.shake=Math.max(0,(D.shake||0)-dt)}
+function dwDraw(){
+  const D=DW.D;if(!D)return;
+  try{
+    dwFit(D);const c=DU.cv;
+    // the way in and the way out, as the player sees them
+    if(D.ph==='fold'){c.hidden=true;dwBg().hidden=true;DU.line.style.opacity=1-Math.max(0,Math.min(1,D.phT/.45));return}
+    dwBg().hidden=false;c.hidden=false;
+    if(D.ph==='unfold'){const k=1-Math.max(0,Math.min(1,D.phT/.45));duelSq([c],Math.max(.004,k*k),0);DU.line.style.opacity=1-k}
+    else if(D.ph==='foldout'||D.ph==='unfoldout'){const k=D.ph==='foldout'?Math.max(0,Math.min(1,D.phT/.4)):0;duelSq([c],Math.max(.004,k*k),0);DU.line.style.opacity=1-k}
+    else{duelSq([c],1,0);DU.line.style.opacity=0}
+    const P={pu:D.pu,pv:D.pv,bu:D.bu,bv:D.bv};D.pu=D.pu0;D.pv=D.pv0;D.bu=D.bu0;D.bv=D.bv0;
+    const g0=G.duel;G.duel=D;
+    try{duelDraw()}finally{G.duel=g0;Object.assign(D,P)}
+    const K=D.rt?RT_KINDS[D.k]:DUEL_KINDS[D.k];
+    if(K){show('g3boss',true);$('g3bh').style.width=Math.max(0,(D.hp||0)/(D.max||1)*100)+'%';$('g3bn').textContent=D.ph==='volley'||D.ph==='open'?K.n+' · '+Math.ceil(Math.max(0,D.t||0))+' s':K.n}
+    DW.err=0}
+  catch(e){DW.err++;DW.last=String(e&&e.stack||e).slice(0,300);if(DW.err>8)dwEnd()}}
+if(typeof mirApply==='function'){const ma=mirApply;mirApply=function(rec){const r=ma.apply(this,arguments);try{if(MIR.on)dwTake(rec&&rec.st)}catch(e){}return r}}
+if(typeof mirClose==='function'){const mc=mirClose;mirClose=function(){try{dwEnd()}catch(e){}DW.err=0;return mc.apply(this,arguments)}}
+{const inner=frame;let lt=0;frame=function(now){
+  if(!(typeof MIR!=='undefined'&&MIR.on&&DW.D)){lt=now;return inner(now)}
+  const d0=MIR.drawn,r=inner(now),dt=Math.min(.05,Math.max(0,(now-(lt||now))/1000));lt=now;
+  dwStep(dt);if(MIR.drawn!==d0)dwDraw();                    // drawn with the copy's own pictures, 30 a second
+  return r}}
+window.EH_DW=()=>({shown:DW.shown,ph:DW.D&&DW.D.ph,k:DW.D?((DW.D.rt?RT_KINDS[DW.D.k]:DUEL_KINDS[DW.D.k])||{}).n:null,rt:!!(DW.D&&DW.D.rt),
+  shots:DW.D?DW.D.shots.length:0,proj:DW.D?DW.D.proj.length:0,hp:DW.D?DW.D.hp:null,err:DW.err,last:DW.last,cv:!!(DU.cv&&!DU.cv.hidden)});
+}
+
 /* ---- g17-bot.js (Job B, 2026-11-30): the four computer players, Nova, Comet, Halo and Orbit.
    This file does NOTHING unless the page is served from this same computer (127.0.0.1 or localhost) AND its address carries
    ?bot=<name>. So nobody can switch a computer player on from the public link: only the home computer that runs them can.
@@ -4056,5 +4162,5 @@ if(location.hostname==='127.0.0.1')window.EH18=()=>{const D=DR,h=D&&D.hole;retur
   hole:h?{ch:h.ci==null?'':D.pre.ch[h.ci].id,t:+h.t.toFixed(1),started:!!h.started,done:!!h.done,dead:!!h.dead,vt:+h.v.currentTime.toFixed(2),snd:!!h.src,drift:h.src?+((h.P.ctx.currentTime-h.a0)-holePos(h)).toFixed(3):null,ctx:h.P.ctx?h.P.ctx.state:'',txt:h.cap.textContent,win:!!h.win,exit:!!h.exit}:null,wake:D&&D.v?+D.v.currentTime.toFixed(2):null,wakeEnded:!!(D&&D.v&&D.v.ended)}};
 
 requestAnimationFrame(frame);
-window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||'',kills:+S.kills||0,lvl:+S.lvl||1,bosses:G?Math.max(0,G.bossN-(G.boss?1:0)):0}:null,chars:CHARS,v:'9d30280914',mirror:{snap:mirSnap,open:mirOpen,feed:mirFeed,close:mirClose,snd:mirSnd,setSnd:mirSetSnd,failed:()=>MIR.failed,stat:()=>({on:MIR.on,ready:MIR.ready,drawn:MIR.drawn,got:MIR.got,applied:MIR.applied,lead:+(MIR.newest-MIR.lt).toFixed(3),q:MIR.q.length,err:MIR.err,why:MIR.lastErr||'',r:+MIR.r.toFixed(2),hold:MIR.lastMode})},mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills,bosses:Math.max(0,G.bossN-(G.boss?1:0)),won:!!G.won}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},chest:n=>{if(G)G.openChest=n||1},loot:()=>({n:LOOT.rows.length,t:+LOOT.t.toFixed(2),dur:LOOT.dur,head:LOOT.head,rows:LOOT.rows.map(r=>r.g+' '+r.n+(r.tag?' · '+r.tag:''))}),god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t},boss:()=>{if(G)G.bossT=0},mfail:()=>{MIR.failed=true},noauto:()=>{if(G)G.autoPick=false},snd:()=>{try{return [Tone.Transport.state,!!Music.ready,Music.src,!!Music.asleep,Tone.getContext().rawContext.state,!!(iosA&&!iosA.paused)]}catch(e){return [String(e)]}},st:()=>G?{px:+G.p.x.toFixed(2),pz:+G.p.z.toFixed(2),hp:Math.round(G.p.hp),en:G.en.length,t:+G.t.toFixed(2),time:+G.time.toFixed(3),lvl:G.lvl,kills:G.kills,boss:!!G.boss,gm:G.gm.length,b:G.b.length,eb:G.eb.length,pk:G.pk.length,w:Object.keys(G.w).join(','),bt:G.btT>0,star:G.starT>0,nuke:!!G.nuke,sup:G.sup?G.sup.length:0,supC:G.supC||0,dead:!!G.dead,mode}:null,ens:()=>G?G.en.filter(e=>e._i).slice(0,4000).map(e=>[e._i,+e.x.toFixed(2),+e.z.toFixed(2),e.t,e.el?1:0,e.child?1:0,+(e.s||0).toFixed(2),+(e.hp/e.max).toFixed(2)]):[]}:{})};
+window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||'',kills:+S.kills||0,lvl:+S.lvl||1,bosses:G?Math.max(0,G.bossN-(G.boss?1:0)):0}:null,chars:CHARS,v:'6282d93c60',mirror:{snap:mirSnap,open:mirOpen,feed:mirFeed,close:mirClose,snd:mirSnd,setSnd:mirSetSnd,failed:()=>MIR.failed,stat:()=>({on:MIR.on,ready:MIR.ready,drawn:MIR.drawn,got:MIR.got,applied:MIR.applied,lead:+(MIR.newest-MIR.lt).toFixed(3),q:MIR.q.length,err:MIR.err,why:MIR.lastErr||'',r:+MIR.r.toFixed(2),hold:MIR.lastMode})},mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills,bosses:Math.max(0,G.bossN-(G.boss?1:0)),won:!!G.won}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},chest:n=>{if(G)G.openChest=n||1},loot:()=>({n:LOOT.rows.length,t:+LOOT.t.toFixed(2),dur:LOOT.dur,head:LOOT.head,rows:LOOT.rows.map(r=>r.g+' '+r.n+(r.tag?' · '+r.tag:''))}),god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t},boss:()=>{if(G)G.bossT=0},mfail:()=>{MIR.failed=true},noauto:()=>{if(G)G.autoPick=false},snd:()=>{try{return [Tone.Transport.state,!!Music.ready,Music.src,!!Music.asleep,Tone.getContext().rawContext.state,!!(iosA&&!iosA.paused)]}catch(e){return [String(e)]}},st:()=>G?{px:+G.p.x.toFixed(2),pz:+G.p.z.toFixed(2),hp:Math.round(G.p.hp),en:G.en.length,t:+G.t.toFixed(2),time:+G.time.toFixed(3),lvl:G.lvl,kills:G.kills,boss:!!G.boss,gm:G.gm.length,b:G.b.length,eb:G.eb.length,pk:G.pk.length,w:Object.keys(G.w).join(','),bt:G.btT>0,star:G.starT>0,nuke:!!G.nuke,sup:G.sup?G.sup.length:0,supC:G.supC||0,dead:!!G.dead,mode}:null,ens:()=>G?G.en.filter(e=>e._i).slice(0,4000).map(e=>[e._i,+e.x.toFixed(2),+e.z.toFixed(2),e.t,e.el?1:0,e.child?1:0,+(e.s||0).toFixed(2),+(e.hp/e.max).toFixed(2)]):[]}:{})};
 })();
