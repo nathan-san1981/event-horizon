@@ -63,7 +63,11 @@
   #end{overflow-y:auto;-webkit-overflow-scrolling:touch}
   #end .card{margin:auto 0;padding:24px 0}
   #lbView{background:rgba(5,4,10,.94)}
-  #lbView .card{max-height:calc(100dvh - 40px);overflow-y:auto}
+  #lbView .card{max-height:calc(100dvh - 40px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y}
+  /* 2026-12-01 (Nathan: "make it where i can scroll the leaderboard" / "it kind of shows it but not"): the card is a flex column with a
+     height limit, so the list was squeezed and its bottom rows cut off instead of the card scrolling. Nothing in it may shrink now. */
+  #lbView .card>*,#end .card>*,.lb>*{flex-shrink:0}
+  #lbView .card{justify-content:flex-start}
   `;
   document.head.appendChild(css);
 

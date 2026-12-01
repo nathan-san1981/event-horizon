@@ -400,7 +400,7 @@
     if (!s) { let r = null; try { r = window.EHG.run(); } catch (e) {} s = { t: r ? r.t : 0, lvl: 1, kills: 0 }; }
     return { t: +s.t || 0, lvl: +s.lvl || 1, kills: +s.kills || 0 };
   }
-  const me = () => ({ pid, name: myName() || 'Someone', char: ls.get('eh-char') || '', run: runId, k3, v: (window.EHG && window.EHG.v) || '' });
+  const me = () => ({ pid, name: myName() || '', char: ls.get('eh-char') || '', run: runId, k3, v: (window.EHG && window.EHG.v) || '' });
   async function beat() {
     if (hbBusy) return; hbBusy = true; lastBeat = Date.now();
     try {
