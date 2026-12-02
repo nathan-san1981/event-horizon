@@ -4141,7 +4141,7 @@ if(BOT.on){
   // its name, and its player key when the home service passes one in the address (the key is made on the home computer from a
   // secret that is not in these files; without it the leaderboard server treats this page as a stranger and refuses the name)
   try{const m=/[?&]botpid=(bot[0-9a-f]{28})(?:&|$)/.exec(location.search);if(m)localStorage.setItem('eh-pid',m[1]);localStorage.setItem('eh-name',BOT.S.n);localStorage.setItem('eh-nohealth','1')}catch(e){}
-  try{DU.on=false}catch(e){}                                                                            // boss duels off (the title-screen switch)
+  try{DU.on=true}catch(e){}                                                                             // 2026-12-01, Nathan: "make the bots fight the bosses": duels ON (was off)
   try{const i=CHARS.findIndex(c=>c.id===BOT.S.char);if(i>=0)charI=i}catch(e){}
   // nothing is drawn, nothing is heard
   g3Render=function(){try{window.EH_onRender&&window.EH_onRender()}catch(e){}};g3Overlay=function(){};draw=function(){};sfx=function(){};iosAudio=function(){};
@@ -4160,9 +4160,30 @@ if(BOT.on){
   const sI=startInside;startInside=function(){S.dream=false;S.dreamNext=false;BOT.runs.push({t:+S.t.toFixed(1),lvl:S.lvl,kills:S.kills,won:!!S.won,at:Date.now(),w:G?Object.assign({},G.w):null,ps:G?Object.assign({},G.ps):null});if(BOT.runs.length>80)BOT.runs.shift();finish()};
   // the game steps from our own timer: frames asked for by the game itself are ignored
   const inner=frame;let drive=false,clock=0;frame=function(now){if(drive)return inner(now)};
+  // ---- the duel brain (2026-12-01): stay lined up with the weak spot the boss shows, step out of the way of its shots and beams.
+  // Each one's fear decides how far it goes out of its way; it reacts after its own reaction time, as in the normal game.
+  function botDuel(){
+    const D=G.duel,S=BOT.S;let mv={x:0,y:0};if(D)BOT.dpv=D.pv;
+    if(D&&D.V&&(D.ph==='volley'||D.ph==='open'||D.ph==='in')){
+      let tv=D.pv;try{const sp=dSpot(D,dFirst(D));if(sp)tv=Math.min(D.V-3,Math.max(3,sp[1]))}catch(e){}
+      const tu=D.rt?14:18,spd=46*(1+.06*(G.ps.swift||0)),T=.3,umax=D.rt?48:58;let best=null,bs=-1e9;
+      const danger=(nu,nv)=>{let d0=0;
+        for(const L of [D.shots,D.eggs,D.met])if(L)for(const b of L){if(!b||typeof b.u!=='number')continue;
+          for(const t of [.12,.3]){const bu=b.u+(b.du||0)*t*(b.slow>0?.4:1),bv=b.v+(b.dv||0)*t*(b.slow>0?.4:1),d=Math.hypot(bu-nu,bv-nv)-(b.r||1.1)-1.4;if(d<4)d0+=(4-d)*(4-d)}}
+        if(D.beams)for(const m of D.beams){if(!m||!(m.warn>0||m.fire>0))continue;let dist=99;
+          if(m.lane)dist=Math.abs(nv-m.v)-m.w/2-1.5;else{const px=nu-m.u,py=nv-m.v,c=Math.cos(m.a),s2=Math.sin(m.a),al=px*c+py*s2;if(al>0)dist=Math.abs(-px*s2+py*c)-m.w/2-1.5}
+          if(dist<3)d0+=(3-dist)*10}
+        return d0};
+      for(const [cx,cz] of BOT_DIR){const nu=Math.min(umax,Math.max(4,D.pu+cx*spd*T)),nv=Math.min(D.V-3,Math.max(3,D.pv+cz*spd*T));
+        const sc=-danger(nu,nv)*S.fear-Math.abs(nv-tv)*(D.open?1.4:.8)-Math.abs(nu-tu)*.12;if(sc>bs){bs=sc;best=[cx,cz]}}
+      if(best){const du=best[0],dv=best[1];mv=D.port?{x:dv,y:-du}:{x:du,y:dv}}}
+    BOT.q.push({at:G.time+S.react*.8+Math.random()*.04,x:mv.x,y:mv.y});if(BOT.q.length>12)BOT.q.shift()}
   const STEP=1000/BOT.hz,vis=id=>{let e=$(id);if(!e)return false;for(;e&&e!==document.documentElement;e=e.parentElement)if(e.hidden)return false;return true};
   const life=real=>{
     if(mode==='title'){if(!BOT.startAt)BOT.startAt=real+2500;else if(real>=BOT.startAt){BOT.startAt=0;$('startBtn').click()}return}
+    if(mode==='g3'&&G&&G.duel){if(!BOT.inDuel){BOT.inDuel=true;BOT.q.length=0;BOT.out={x:0,y:0};BOT.think=0}
+      if(!G.dead&&G.time>=BOT.think){BOT.think=G.time+.1;const t0=performance.now();botDuel();BOT.ms+=(performance.now()-t0-BOT.ms)*.05}return}
+    if(BOT.inDuel){BOT.inDuel=false;BOT.q.length=0;BOT.out={x:0,y:0};BOT.think=0}
     if(mode==='g3'){if(G&&!G.dead&&G.time>=BOT.think){BOT.think=G.time+.2;const t0=performance.now();botThink();BOT.ms+=(performance.now()-t0-BOT.ms)*.05}return}
     if(mode==='g3level'){if(!BOT.lvAt){BOT.lvAt=real+1200+Math.random()*800;return}
       if(real>=BOT.lvAt&&BOT.offers&&BOT.offers.length){const o=BOT.offers,i=botPick(o),b=$('pick'+i);BOT.picks.push((o[i].kind==='p'?'p:':o[i].kind==='w'?'':o[i].kind+':')+(o[i].k||''));if(BOT.picks.length>60)BOT.picks.shift();BOT.lvAt=0;if(b)b.click()}return}
@@ -4175,7 +4196,7 @@ if(BOT.on){
     let n=0;while(clock+STEP<=real&&n<4){clock+=STEP;n++;BOT.steps++;drive=true;const s0=performance.now();try{inner(clock)}catch(e){BOT.err=String(e&&e.stack||e).slice(0,300)}finally{drive=false}BOT.sm+=(performance.now()-s0-BOT.sm)*.02}
     try{life(real)}catch(e){BOT.err=String(e&&e.stack||e).slice(0,300)}
     if(G&&mode==='g3'){if(!BOT.t0||real-BOT.t0>10000){if(BOT.t0)BOT.rate=(G.time-BOT.g0)/((real-BOT.t0)/1000);BOT.t0=real;BOT.g0=G.time}}else BOT.t0=0},Math.max(8,STEP/2));
-  window.EH_BOT=()=>({on:true,name:BOT.S.n,k:BOT.k,hz:BOT.hz,mode,t:G?+G.t.toFixed(1):0,time:G?+G.time.toFixed(2):0,lvl:G?G.lvl:0,kills:G?G.kills:0,hp:G?Math.round(G.p.hp):0,en:G?G.en.length:0,
+  window.EH_BOT=()=>({on:true,dpv:BOT.dpv,inDuel:!!BOT.inDuel,name:BOT.S.n,k:BOT.k,hz:BOT.hz,mode,t:G?+G.t.toFixed(1):0,time:G?+G.time.toFixed(2):0,lvl:G?G.lvl:0,kills:G?G.kills:0,hp:G?Math.round(G.p.hp):0,en:G?G.en.length:0,
     max:G?G.p.max:0,auto:G?!!G.autoPick:false,rate:+BOT.rate.toFixed(3),late:BOT.late,steps:BOT.steps,thinkMs:+BOT.ms.toFixed(2),stepMs:+BOT.sm.toFixed(2),starts:BOT.n,runs:BOT.runs.slice(-60),picks:BOT.picks.slice(-40),w:G?Object.assign({},G.w):null,ps:G?Object.assign({},G.ps):null,err:BOT.err})}
 
 /* ---------- loop ---------- */
@@ -4302,5 +4323,5 @@ if(location.hostname==='127.0.0.1')window.EH18=()=>{const D=DR,h=D&&D.hole;retur
   hole:h?{ch:h.ci==null?'':D.pre.ch[h.ci].id,t:+h.t.toFixed(1),started:!!h.started,done:!!h.done,dead:!!h.dead,vt:+h.v.currentTime.toFixed(2),snd:!!h.src,drift:h.src?+((h.P.ctx.currentTime-h.a0)-holePos(h)).toFixed(3):null,ctx:h.P.ctx?h.P.ctx.state:'',txt:h.cap.textContent,win:!!h.win,exit:!!h.exit}:null,wake:D&&D.v?+D.v.currentTime.toFixed(2):null,wakeEnded:!!(D&&D.v&&D.v.ended)}};
 
 requestAnimationFrame(frame);
-window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||'',kills:+S.kills||0,lvl:+S.lvl||1,bosses:G?Math.max(0,G.bossN-(G.boss?1:0)):0}:null,chars:CHARS,v:'bc3abe2b4b',mirror:{snap:mirSnap,open:mirOpen,feed:mirFeed,close:mirClose,snd:mirSnd,setSnd:mirSetSnd,failed:()=>MIR.failed,stat:()=>({on:MIR.on,ready:MIR.ready,drawn:MIR.drawn,got:MIR.got,applied:MIR.applied,lead:+(MIR.newest-MIR.lt).toFixed(3),q:MIR.q.length,err:MIR.err,why:MIR.lastErr||'',r:+MIR.r.toFixed(2),hold:MIR.lastMode})},mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills,bosses:Math.max(0,G.bossN-(G.boss?1:0)),won:!!G.won}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},chest:n=>{if(G)G.openChest=n||1},loot:()=>({n:LOOT.rows.length,t:+LOOT.t.toFixed(2),dur:LOOT.dur,head:LOOT.head,rows:LOOT.rows.map(r=>r.g+' '+r.n+(r.tag?' · '+r.tag:''))}),god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t},boss:()=>{if(G)G.bossT=0},mfail:()=>{MIR.failed=true},noauto:()=>{if(G)G.autoPick=false},snd:()=>{try{return [Tone.Transport.state,!!Music.ready,Music.src,!!Music.asleep,Tone.getContext().rawContext.state,!!(iosA&&!iosA.paused)]}catch(e){return [String(e)]}},st:()=>G?{px:+G.p.x.toFixed(2),pz:+G.p.z.toFixed(2),hp:Math.round(G.p.hp),en:G.en.length,t:+G.t.toFixed(2),time:+G.time.toFixed(3),lvl:G.lvl,kills:G.kills,boss:!!G.boss,gm:G.gm.length,b:G.b.length,eb:G.eb.length,pk:G.pk.length,w:Object.keys(G.w).join(','),bt:G.btT>0,star:G.starT>0,nuke:!!G.nuke,sup:G.sup?G.sup.length:0,supC:G.supC||0,dead:!!G.dead,mode}:null,ens:()=>G?G.en.filter(e=>e._i).slice(0,4000).map(e=>[e._i,+e.x.toFixed(2),+e.z.toFixed(2),e.t,e.el?1:0,e.child?1:0,+(e.s||0).toFixed(2),+(e.hp/e.max).toFixed(2)]):[]}:{})};
+window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||'',kills:+S.kills||0,lvl:+S.lvl||1,bosses:G?Math.max(0,G.bossN-(G.boss?1:0)):0}:null,chars:CHARS,v:'ba23cb04dd',mirror:{snap:mirSnap,open:mirOpen,feed:mirFeed,close:mirClose,snd:mirSnd,setSnd:mirSetSnd,failed:()=>MIR.failed,stat:()=>({on:MIR.on,ready:MIR.ready,drawn:MIR.drawn,got:MIR.got,applied:MIR.applied,lead:+(MIR.newest-MIR.lt).toFixed(3),q:MIR.q.length,err:MIR.err,why:MIR.lastErr||'',r:+MIR.r.toFixed(2),hold:MIR.lastMode})},mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills,bosses:Math.max(0,G.bossN-(G.boss?1:0)),won:!!G.won}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},chest:n=>{if(G)G.openChest=n||1},loot:()=>({n:LOOT.rows.length,t:+LOOT.t.toFixed(2),dur:LOOT.dur,head:LOOT.head,rows:LOOT.rows.map(r=>r.g+' '+r.n+(r.tag?' · '+r.tag:''))}),god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t},boss:()=>{if(G)G.bossT=0},mfail:()=>{MIR.failed=true},noauto:()=>{if(G)G.autoPick=false},snd:()=>{try{return [Tone.Transport.state,!!Music.ready,Music.src,!!Music.asleep,Tone.getContext().rawContext.state,!!(iosA&&!iosA.paused)]}catch(e){return [String(e)]}},st:()=>G?{px:+G.p.x.toFixed(2),pz:+G.p.z.toFixed(2),hp:Math.round(G.p.hp),en:G.en.length,t:+G.t.toFixed(2),time:+G.time.toFixed(3),lvl:G.lvl,kills:G.kills,boss:!!G.boss,gm:G.gm.length,b:G.b.length,eb:G.eb.length,pk:G.pk.length,w:Object.keys(G.w).join(','),bt:G.btT>0,star:G.starT>0,nuke:!!G.nuke,sup:G.sup?G.sup.length:0,supC:G.supC||0,dead:!!G.dead,mode}:null,ens:()=>G?G.en.filter(e=>e._i).slice(0,4000).map(e=>[e._i,+e.x.toFixed(2),+e.z.toFixed(2),e.t,e.el?1:0,e.child?1:0,+(e.s||0).toFixed(2),+(e.hp/e.max).toFixed(2)]):[]}:{})};
 })();
