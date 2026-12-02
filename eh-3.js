@@ -1807,7 +1807,7 @@ function g3Update(dt,rdt){
   // spawning: a lot of things to fight
   if(!G.dead){const rate=Math.min(G.beyond?95:80,(4+G.t*.2+(G.t/55)**2)*DIF.sp*(G.ez||1));G.spT-=dt;let guard=0;
     while(G.spT<=0&&guard++<90){G.spT+=1/rate;if(G.en.length<1150){if(F.fold&&G.rifts.length&&Math.random()<.3){const rf=G.rifts[(Math.random()*G.rifts.length)|0];spawnE(pickType(),rf.x+rand(-2,2),rf.z+rand(-2,2))}else spawnE(pickType())}}
-    G.waveT-=dt;if(G.waveT<=0){G.waveT=30;const n=Math.round(Math.min(110,40+G.t/3|0)*(G.ez||1)),ti=pickType();for(let i=0;i<n;i++){const a=i/n*TAU;spawnE(ET[ti].max>150?ti:0,p.x+Math.cos(a)*38,p.z+Math.sin(a)*38)}banner('SURGE!','they are all around you','',1.3)}
+    G.waveT-=dt;if(G.waveT<=0){G.waveT=30;const n=Math.round(Math.min(110,40+G.t/3|0)*(G.ez||1)*DIF.sp),ti=pickType();for(let i=0;i<n;i++){const a=i/n*TAU;spawnE(ET[ti].max>150?ti:0,p.x+Math.cos(a)*38,p.z+Math.sin(a)*38)}banner('SURGE!','they are all around you','',1.3)}
     if(!G.boss&&(G.t<318||G.beyond)){G.bossT-=dt;if(G.bossT<=0&&G.warn<=0){G.warn=2.6;banner('WARNING','something huge is coming','',2.6);sfx('siren')}
       if(G.warn>0){G.warn-=dt;if(G.warn<=0){spawnBoss();G.bossT=G.beyond?32:50}}}}
   // reality effects that change the rules (each one is shown and named when it starts)
@@ -2044,7 +2044,7 @@ function iosAudio(){
 addEventListener('pointerdown',()=>{try{if(window.Tone&&Tone.context&&Tone.context.state!=='running')iosAudio()}catch(e){}},{passive:true});
 
 /* ---- v9: harder, more weapons, more monsters, calmer level-ups ---- */
-const DIF={hpA:80,hpB:110,el:.02,x0:6,x1:4.2,xk:.5,xp:2.1,hd:230,sp:1,bossHp:1,boss1:.6,firstBoss:95,pwL:14,pwK:.03,pwO:.08,bhp:170,bdm:320,hk:1};
+const DIF={hpA:80,hpB:110,el:.02,x0:6,x1:4.2,xk:.5,xp:2.1,hd:230,sp:.8,bossHp:1,boss1:.6,firstBoss:95,pwL:14,pwK:.03,pwO:.08,bhp:170,bdm:320,hk:1.15};
 // new weapons
 Object.assign(WP,{
   lance:{n:'Photon Lance',g:'🔦',d:'A beam of light that cuts through a whole line.',u:['+1 beam','Wider, hits harder','Fires more often','+1 beam, huge damage']},
@@ -3926,6 +3926,145 @@ window.EH_DW=()=>({shown:DW.shown,ph:DW.D&&DW.D.ph,k:DW.D?((DW.D.rt?RT_KINDS[DW.
   shots:DW.D?DW.D.shots.length:0,proj:DW.D?DW.D.proj.length:0,hp:DW.D?DW.D.hp:null,err:DW.err,last:DW.last,cv:!!(DU.cv&&!DU.cv.hidden)});
 }
 
+/* ---- g23-minutes.js (2026-12-01): something big every minute after the singularity, and a weapon for every boss duel won.
+   Nathan: "what are we doing to hook people in after getting to 6 minutes, 7 minutes, 8, 9?" / "do it all" /
+   "maybe give some cool new weapon after each boss dual too" / "make it exciting".
+   6:00 A RELIC: pick one of three rare powers for the rest of the run.   7:00 WHITE HOLE: gravity flips, 15 s of gem rain.
+   8:00 YOUR ECHO: a ghost of you fights beside you for 30 s.            9:00 THE LAST LIGHT: dark but for a circle round you, 60 s count.
+   10:00 THE GATEKEEPER: a last huge boss; beat it or outlast it (60 s) = the 10-minute club (a gold glow from then on).
+   Each is announced 12 s ahead. Boss duel won -> BOSS TROPHY: pick one of three weapons you don't have (boss-forged, start at LV 2).
+   Computer players never pick by hand (first choice), and never get an ending (rule 2026-12-01). Watchers' copies do nothing here. ---- */
+{
+const MM_MARKS=[{t:360,k:'relic',n:'A RELIC',d:'pick a rare power'},{t:420,k:'white',n:'WHITE HOLE',d:'gravity flips'},
+  {t:480,k:'echo',n:'YOUR ECHO',d:'a ghost of you joins the fight'},{t:540,k:'dark',n:'THE LAST LIGHT',d:'the dark closes in'},
+  {t:600,k:'gate',n:'THE GATEKEEPER',d:'the last guardian'}];
+const mmBot=()=>{try{return typeof BOT!=='undefined'&&!!(BOT&&BOT.k)}catch(e){return false}};
+const mmMir=()=>{try{return typeof MIR!=='undefined'&&MIR.on}catch(e){return false}};
+const mmFmt=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+const mmClub=()=>{try{return localStorage.getItem('eh-club10')==='1'}catch(e){return false}};
+const RELICS=[
+  {k:'heart',g:'💗',n:'Singularity Heart',d:'+60 max health and a full heal, right now.'},
+  {k:'lens',g:'🔭',n:'Graviton Lens',d:'Every weapon you own hits 30% harder.'},
+  {k:'shard',g:'⏳',n:'Chrono Shard',d:'Everything you have fires 20% faster.'},
+  {k:'magnet',g:'🧲',n:'Void Magnet',d:'Pull gems from twice as far, and move 15% faster.'},
+  {k:'armor',g:'🛡️',n:'Dark Matter Plating',d:'Take about a quarter less damage from everything.'}];
+// the relics live on through every recount of your stats
+if(typeof stats==='function'){const st0=stats;stats=function(){const r=st0.apply(this,arguments);try{const R=G&&G.rel;if(R){if(R.lens)G.dmgMul*=1.3;if(R.shard)G.cdMul*=.8;if(R.magnet){G.mag*=2;G.spd*=1.15}}}catch(e){}return r}}
+function relicGo(k){G.rel=G.rel||{};G.rel[k]=1;
+  if(k==='heart'){G.p.max+=60;G.p.hp=G.p.max}else if(k==='armor'){G.ps.armor=(G.ps.armor||0)+3}
+  try{stats()}catch(e){}G.skDirty=true}
+
+/* ---- the big choice screen (relic and boss trophy) ---- */
+const css=document.createElement('style');css.textContent=`
+#mmPick{position:fixed;inset:0;z-index:72;display:flex;align-items:center;justify-content:center;padding:16px;
+ background:radial-gradient(circle at 50% 42%,rgba(255,190,90,.30),rgba(40,10,60,.92) 55%,rgba(5,4,10,.97));animation:mmIn .35s ease-out}
+#mmPick .mmBox{width:100%;max-width:440px;display:flex;flex-direction:column;gap:12px;text-align:center}
+#mmPick .mmT{font:800 34px/1 var(--display);letter-spacing:.04em;color:#ffd77a;text-shadow:0 0 18px rgba(255,170,60,.9),0 0 40px rgba(255,120,40,.6);animation:mmPulse 1.1s ease-in-out infinite}
+#mmPick .mmS{font:600 15px var(--hud);color:#ecdffa;margin-bottom:6px}
+#mmPick .mmOpt{display:grid;grid-template-columns:58px 1fr;gap:2px 12px;align-items:center;text-align:left;padding:14px 16px;border-radius:16px;
+ border:2px solid rgba(255,215,122,.55);background:linear-gradient(135deg,rgba(255,200,110,.18),rgba(120,60,200,.22));color:#fff;
+ box-shadow:0 0 22px rgba(255,170,60,.25);opacity:0;transform:translateY(40px) scale(.9);animation:mmCard .45s cubic-bezier(.2,1.4,.4,1) forwards}
+#mmPick .mmOpt .g{grid-row:span 3;font-size:44px;text-align:center;filter:drop-shadow(0 0 10px rgba(255,210,120,.8))}
+#mmPick .mmOpt b{font:800 18px var(--display)}#mmPick .mmOpt em{font:700 11px var(--hud);color:#ffd77a;font-style:normal;letter-spacing:.08em}
+#mmPick .mmOpt small{font:500 13px/1.35 var(--hud);color:#d8cff0}
+#mmPick .mmOpt.chosen{animation:mmChosen .45s ease-out forwards;border-color:#fff}
+#mmPick.done .mmOpt:not(.chosen){transition:opacity .25s;opacity:0!important}
+@keyframes mmIn{from{opacity:0}to{opacity:1}}
+@keyframes mmPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+@keyframes mmCard{to{opacity:1;transform:none}}
+@keyframes mmChosen{0%{transform:scale(1)}40%{transform:scale(1.08);box-shadow:0 0 60px rgba(255,220,140,1)}100%{transform:scale(1.02);box-shadow:0 0 30px rgba(255,220,140,.8)}}`;
+document.head.appendChild(css);
+function mmPick(title,sub,opts){
+  if(!opts.length)return;
+  if(mmBot()||G.autoPick){try{opts[0].go()}catch(e){}return}
+  mode='g3level';try{joy.on=false}catch(e){}
+  let v=$('mmPick');if(!v){v=document.createElement('div');v.id='mmPick';document.body.appendChild(v)}
+  v.className='';v.innerHTML=`<div class="mmBox"><div class="mmT">${title}</div><div class="mmS">${sub}</div></div>`;
+  const box=v.firstChild;let done=false;
+  opts.forEach((o,i)=>{const b=document.createElement('button');b.type='button';b.className='mmOpt';b.id='mmOpt'+i;b.style.animationDelay=(.2+i*.16)+'s';
+    b.innerHTML=`<span class="g">${o.g}</span><b>${o.n}</b><em>${o.tag||''}</em><small>${o.d}</small>`;
+    b.onclick=()=>{if(done)return;done=true;b.classList.add('chosen');v.classList.add('done');sfx('evolve');
+      setTimeout(()=>{v.hidden=true;try{o.go()}catch(e){}mode='g3';last=performance.now();G.flash=.9;G.shake=.6;
+        banner(o.n.toUpperCase(),o.after||'',o.cls||'gold',2.2)},520)};
+    box.appendChild(b)});
+  v.hidden=false;sfx('levelup');setTimeout(()=>sfx('power'),300)}
+
+/* ---- boss trophy: a weapon you don't have yet, already at LV 2 ---- */
+function trophyOpts(){
+  const own=Object.keys(G.w),fresh=Object.keys(WP).filter(k=>!G.w[k]),out=[];
+  const shuf=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+  if(own.length<6&&fresh.length){
+    for(const k of shuf(fresh).slice(0,3)){const D=WP[k];out.push({g:D.g,n:D.n,tag:'BOSS-FORGED · STARTS AT LV 2',d:D.d,after:'boss-forged · LV 2',
+      go:()=>{G.order.push(k);G.w[k]=2;G.skDirty=true}})}}
+  else{ // every slot full: two levels at once on what you have
+    for(const k of shuf(own.filter(k=>(G.w[k]||0)<5)).slice(0,3)){const D=WP[k],l=Math.min(5,G.w[k]+2);out.push({g:D.g,n:D.n,tag:'BOSS-FORGED · +2 LEVELS → LV '+l,d:D.u?D.u[Math.min(D.u.length-1,l-2)]:D.d,after:'LV '+l,
+      go:()=>{G.w[k]=l;G.skDirty=true}})}}
+  if(!out.length)out.push({g:'❤️',n:'Full heal',tag:'BOSS TROPHY',d:'Back to full health, and a treasure chest.',go:()=>{G.p.hp=G.p.max;dropPk(G.p.x+2,G.p.z,'chest',5)}});
+  return out}
+if(typeof duelFinish==='function'){const f0=duelFinish;duelFinish=function(won,died){const r=f0.apply(this,arguments);try{if(won&&!died&&G&&!G.dead)G.mmTrophy=1.6}catch(e){}return r}}
+
+/* ---- the minute moments ---- */
+function mmState(){return G.mm||(G.mm={i:0,tz:0,white:0,wg:0,gv:1,echo:0,ea:0,ef:0,beams:[],dark:0,gate:null,gateT:0,clubbed:false,ring:0})}
+function mmFire(m){
+  const M=mmState(),p=G.p;sfx('siren');G.shake=.8;
+  if(m.k==='relic'){const pool=RELICS.slice();for(let i=pool.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pool[i],pool[j]]=[pool[j],pool[i]]}
+    mmPick('A RELIC','six minutes deep. Only runs this far ever see these. Pick one.',pool.slice(0,3).map(R=>({g:R.g,n:R.n,tag:'RELIC · FOR THE REST OF THE RUN',d:R.d,go:()=>relicGo(R.k)})));return}
+  if(m.k==='white'){M.white=15;M.wg=0;M.gv=Math.max(1,Math.round(G.need*2.3/300));G.flash=1.4;banner('WHITE HOLE','gravity flips · grab everything','gold',2.8);sfx('evolve');return}
+  if(m.k==='echo'){M.echo=30;M.ea=0;M.ef=0;G.flash=.8;banner('YOUR ECHO','a ghost of you fights beside you','blue',2.6);sfx('power');return}
+  if(m.k==='dark'){M.darkEnd=Math.max(G.t+20,600);M.dark=M.darkEnd-G.t;banner('THE LAST LIGHT','60 seconds to 10:00','',2.6);sfx('shriek');return}
+  if(m.k==='gate'){if(!G.boss)try{spawnBoss()}catch(e){}M.gate=G.boss||null;M.gateT=0;M.gateAt=G.t;
+    try{$('g3bn').textContent='THE GATEKEEPER'}catch(e){}banner('THE GATEKEEPER','beat it, or outlast it','',3);sfx('boss');return}}
+function mmClubNow(){const M=mmState(),p=G.p;if(M.clubbed)return;M.clubbed=true;
+  G.flash=1.4;G.shake=1;sfx('evolve');banner('10 MINUTES','🏅 the 10-minute club · your gold glow is yours to keep','gold',4.2);
+  for(let i=0;i<3;i++)dropPk(p.x+rand(-5,5),p.z+rand(-5,5),'chest',5);
+  if(!mmBot())try{localStorage.setItem('eh-club10','1')}catch(e){}}
+function mmStep(dt){
+  if(!G||G.dead||mmMir()||mode!=='g3')return;
+  const M=mmState(),p=G.p;
+  // boss trophy, a moment after the duel has folded away
+  if(G.mmTrophy&&!G.duel){G.mmTrophy-=dt;if(G.mmTrophy<=0){G.mmTrophy=0;mmPick('BOSS TROPHY','it dropped something. Take one.',trophyOpts());return}}
+  M.beams=M.beams.filter(b=>(b.t-=dt)>0);M.ring=Math.max(0,M.ring-dt);
+  if(M.white>0){M.white-=dt;G.spT=Math.max(G.spT,.4);G.waveT=Math.max(G.waveT,3);
+    for(const e of G.en){if(e.boss!==undefined||e.dead)continue;const dx=e.x-p.x,dz=e.z-p.z,d=Math.hypot(dx,dz)||1;if(d<48){const s=(34*(1-d/48)+6)*dt/d;e.x+=dx*s;e.z+=dz*s}}
+    M.wg-=dt;while(M.wg<=0){M.wg+=.05;const a=rand(0,TAU),r=rand(4,15);dropGem(p.x+Math.cos(a)*r,p.z+Math.sin(a)*r,M.gv,7)}
+    if(M.white<=0)banner('GRAVITY RETURNS','','',1.4)}
+  if(M.echo>0){M.echo-=dt;M.ea+=dt*1.7;const ex=p.x+Math.cos(M.ea)*5.5,ez=p.z+Math.sin(M.ea)*5.5;M.ex=ex;M.ez=ez;
+    M.ef-=dt;while(M.ef<=0){M.ef+=.15;let best=null,bd=30*30;for(const e of G.en){if(e.dead)continue;const dx=e.x-ex,dz=e.z-ez,d=dx*dx+dz*dz;if(d<bd){bd=d;best=e}}
+      if(best){hitE(best,Math.max((22+G.lvl*6)*(G.dmgMul||1),best.boss!==undefined?best.max*.015:best.max*.34),true);/* about three shots for an ordinary monster, whatever the minute */M.beams.push({x:ex,z:ez,tx:best.x,tz:best.z,t:.14})}}
+    if(M.echo<=0)banner('THE ECHO FADES','','blue',1.4)}
+  if(M.dark>0){M.dark=Math.max(0,(M.darkEnd||0)-G.t);if(M.dark<=0)banner('THE LIGHT RETURNS','','gold',1.2)}      // ends at 10:00 sharp (game time)
+  if(M.gate&&!M.clubbed){M.gateT=G.t-(M.gateAt||G.t);if(M.gate.dead||M.gate.hp<=0||G.boss!==M.gate||M.gateT>=60)mmClubNow()}      // 60 s of game time
+  if(!G.beyond)return;
+  // announce the next one 12 s ahead, then fire it (never during a duel: it waits)
+  const m=MM_MARKS[M.i];if(!m)return;
+  if(M.tz<=M.i&&G.t>=m.t-12&&G.t<m.t-2&&!G.duel&&G.t>=341){M.tz=M.i+1;banner('NEXT · '+m.n,'at '+mmFmt(m.t)+' · '+m.d,'blue',2.4)}
+  if(G.t>=m.t&&!G.duel){M.i++;M.tz=Math.max(M.tz,M.i);mmFire(m)}}
+if(typeof g3Update==='function'){const u0=g3Update;g3Update=function(dt,rdt){const r=u0.apply(this,arguments);try{mmStep(dt)}catch(e){G&&(G.mmErr=String(e).slice(0,200))}return r}}
+
+/* ---- drawing: white-hole rings, the echo and its beams, the last light, the 10-minute club's gold glow ---- */
+if(typeof g3Overlay==='function'){const o0=g3Overlay;g3Overlay=function(){const r=o0.apply(this,arguments);try{mmDraw()}catch(e){}return r}}
+function mmDraw(){
+  if(!G||!G.p)return;const M=G.mm,p=G.p;
+  const pr=(x,y,z)=>{V3.set(x,y,z).project(R3.cam);return [(V3.x+1)*.5*W,(1-V3.y)*.5*H,V3.z<1]};
+  const [px,py]=pr(p.x,0,p.z),now=performance.now()/1000;
+  if(mmClub()&&!G.dead){const g=ctx.createRadialGradient(px,py,4,px,py,34);g.addColorStop(0,'rgba(255,215,110,.45)');g.addColorStop(1,'rgba(255,190,60,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(px,py,34,0,TAU);ctx.fill()}
+  if(!M)return;
+  if(M.white>0){for(let i=0;i<4;i++){const k=((now*.9+i/4)%1),rr=20+k*Math.max(W,H)*.7;ctx.strokeStyle=`rgba(255,255,255,${(1-k)*.5})`;ctx.lineWidth=6*(1-k)+1;ctx.beginPath();ctx.arc(px,py,rr,0,TAU);ctx.stroke()}
+    ctx.fillStyle=`rgba(255,250,235,${.06+.04*Math.sin(now*6)})`;ctx.fillRect(0,0,W,H)}
+  if(M.echo>0&&M.ex!==undefined){const [ex,ey]=pr(M.ex,1.2,M.ez),a=Math.min(1,M.echo/1.5);
+    ctx.lineCap='round';for(const b of M.beams){const [ax,ay]=pr(b.x,1.2,b.z),[tx,ty]=pr(b.tx,1,b.tz);ctx.strokeStyle=`rgba(140,230,255,${b.t/.14})`;ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(tx,ty);ctx.stroke()}
+    const g=ctx.createRadialGradient(ex,ey,2,ex,ey,26);g.addColorStop(0,`rgba(200,245,255,${.9*a})`);g.addColorStop(.4,`rgba(120,210,255,${.45*a})`);g.addColorStop(1,'rgba(120,210,255,0)');
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(ex,ey,26,0,TAU);ctx.fill();ctx.globalAlpha=.75*a;ctx.font='26px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(typeof CHARS!=='undefined'&&CHARS[charI]&&CHARS[charI].e?CHARS[charI].e:'👻',ex,ey);ctx.globalAlpha=1;ctx.textBaseline='alphabetic'}
+  if(M.dark>0&&!G.duel){const k=Math.min(1,(60-M.dark)/2.5),r0=Math.min(W,H)*(.30-.06*(1-M.dark/60));
+    const g=ctx.createRadialGradient(px,py,r0*.55,px,py,r0*1.25);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,`rgba(2,1,6,${.94*k})`);ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+    const s=Math.ceil(M.dark);ctx.textAlign='center';ctx.font=`800 ${s<=10?44:30}px Syne,sans-serif`;ctx.lineWidth=5;ctx.strokeStyle='rgba(0,0,0,.9)';
+    const ty=Math.max(190,H*.27);ctx.strokeText(s+' s to 10:00',W/2,ty);ctx.fillStyle=s<=10?'#ff7a6a':'#ffd77a';ctx.fillText(s+' s to 10:00',W/2,ty)}}
+window.EH_MM=()=>{const M=G&&G.mm;return {i:M?M.i:0,white:M?+M.white.toFixed(1):0,echo:M?+M.echo.toFixed(1):0,dark:M?+M.dark.toFixed(1):0,gate:!!(M&&M.gate),club:!!(M&&M.clubbed),
+  rel:G&&G.rel?Object.keys(G.rel):[],trophy:G?G.mmTrophy||0:0,pick:!!($('mmPick')&&!$('mmPick').hidden),err:G&&G.mmErr||''}};
+window.EH_MMT={pick:i=>{const b=$('mmOpt'+(i||0));if(b)b.click()},fire:k=>{const m=MM_MARKS.find(q=>q.k===k);if(m&&G)mmFire(m)},trophy:()=>{if(G)G.mmTrophy=.01},w:()=>G?Object.assign({},G.w):{},mode:()=>mode};
+}
+
 /* ---- g17-bot.js (Job B, 2026-11-30): the four computer players, Nova, Comet, Halo and Orbit.
    This file does NOTHING unless the page is served from this same computer (127.0.0.1 or localhost) AND its address carries
    ?bot=<name>. So nobody can switch a computer player on from the public link: only the home computer that runs them can.
@@ -4163,5 +4302,5 @@ if(location.hostname==='127.0.0.1')window.EH18=()=>{const D=DR,h=D&&D.hole;retur
   hole:h?{ch:h.ci==null?'':D.pre.ch[h.ci].id,t:+h.t.toFixed(1),started:!!h.started,done:!!h.done,dead:!!h.dead,vt:+h.v.currentTime.toFixed(2),snd:!!h.src,drift:h.src?+((h.P.ctx.currentTime-h.a0)-holePos(h)).toFixed(3):null,ctx:h.P.ctx?h.P.ctx.state:'',txt:h.cap.textContent,win:!!h.win,exit:!!h.exit}:null,wake:D&&D.v?+D.v.currentTime.toFixed(2):null,wakeEnded:!!(D&&D.v&&D.v.ended)}};
 
 requestAnimationFrame(frame);
-window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||'',kills:+S.kills||0,lvl:+S.lvl||1,bosses:G?Math.max(0,G.bossN-(G.boss?1:0)):0}:null,chars:CHARS,v:'1f6602618f',mirror:{snap:mirSnap,open:mirOpen,feed:mirFeed,close:mirClose,snd:mirSnd,setSnd:mirSetSnd,failed:()=>MIR.failed,stat:()=>({on:MIR.on,ready:MIR.ready,drawn:MIR.drawn,got:MIR.got,applied:MIR.applied,lead:+(MIR.newest-MIR.lt).toFixed(3),q:MIR.q.length,err:MIR.err,why:MIR.lastErr||'',r:+MIR.r.toFixed(2),hold:MIR.lastMode})},mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills,bosses:Math.max(0,G.bossN-(G.boss?1:0)),won:!!G.won}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},chest:n=>{if(G)G.openChest=n||1},loot:()=>({n:LOOT.rows.length,t:+LOOT.t.toFixed(2),dur:LOOT.dur,head:LOOT.head,rows:LOOT.rows.map(r=>r.g+' '+r.n+(r.tag?' · '+r.tag:''))}),god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t},boss:()=>{if(G)G.bossT=0},mfail:()=>{MIR.failed=true},noauto:()=>{if(G)G.autoPick=false},snd:()=>{try{return [Tone.Transport.state,!!Music.ready,Music.src,!!Music.asleep,Tone.getContext().rawContext.state,!!(iosA&&!iosA.paused)]}catch(e){return [String(e)]}},st:()=>G?{px:+G.p.x.toFixed(2),pz:+G.p.z.toFixed(2),hp:Math.round(G.p.hp),en:G.en.length,t:+G.t.toFixed(2),time:+G.time.toFixed(3),lvl:G.lvl,kills:G.kills,boss:!!G.boss,gm:G.gm.length,b:G.b.length,eb:G.eb.length,pk:G.pk.length,w:Object.keys(G.w).join(','),bt:G.btT>0,star:G.starT>0,nuke:!!G.nuke,sup:G.sup?G.sup.length:0,supC:G.supC||0,dead:!!G.dead,mode}:null,ens:()=>G?G.en.filter(e=>e._i).slice(0,4000).map(e=>[e._i,+e.x.toFixed(2),+e.z.toFixed(2),e.t,e.el?1:0,e.child?1:0,+(e.s||0).toFixed(2),+(e.hp/e.max).toFixed(2)]):[]}:{})};
+window.EHG={run:()=>(typeof S!=='undefined'&&S&&!S.tour)?{t:+S.t||0,won:!!S.won,char:(CHARS[charI]||{}).id||'',kills:+S.kills||0,lvl:+S.lvl||1,bosses:G?Math.max(0,G.bossN-(G.boss?1:0)):0}:null,chars:CHARS,v:'bc3abe2b4b',mirror:{snap:mirSnap,open:mirOpen,feed:mirFeed,close:mirClose,snd:mirSnd,setSnd:mirSetSnd,failed:()=>MIR.failed,stat:()=>({on:MIR.on,ready:MIR.ready,drawn:MIR.drawn,got:MIR.got,applied:MIR.applied,lead:+(MIR.newest-MIR.lt).toFixed(3),q:MIR.q.length,err:MIR.err,why:MIR.lastErr||'',r:+MIR.r.toFixed(2),hold:MIR.lastMode})},mode:()=>mode,live:()=>G?{t:+G.t.toFixed(1),lvl:G.lvl,kills:G.kills,bosses:Math.max(0,G.bossN-(G.boss?1:0)),won:!!G.won}:null,cap:()=>I?{w:+I.w.toFixed(2),capI:I.capI,capT:+(I.capT||0).toFixed(1),capF:+(I.capF||0).toFixed(2),target:I.target}:null,pause:()=>togglePause(),endInside:()=>endInside(),...(location.hostname==='127.0.0.1'?{sup:()=>G?{supC:G.supC,mode,n:G.sup?G.sup.length:0,kills:G.kills,en:G.en.length,hp:G.p.hp,t:+G.t.toFixed(1)}:null,fill:()=>{if(G)G.supC=3},auto:()=>{if(G)G.autoPick=true},chest:n=>{if(G)G.openChest=n||1},loot:()=>({n:LOOT.rows.length,t:+LOOT.t.toFixed(2),dur:LOOT.dur,head:LOOT.head,rows:LOOT.rows.map(r=>r.g+' '+r.n+(r.tag?' · '+r.tag:''))}),god:()=>{if(G)G.god=true},pw:k=>{usePk({kind:k});return {bt:G.btT,star:G.starT,nuke:!!G.nuke}},jumpT:t=>{if(G)G.t=t},boss:()=>{if(G)G.bossT=0},mfail:()=>{MIR.failed=true},noauto:()=>{if(G)G.autoPick=false},snd:()=>{try{return [Tone.Transport.state,!!Music.ready,Music.src,!!Music.asleep,Tone.getContext().rawContext.state,!!(iosA&&!iosA.paused)]}catch(e){return [String(e)]}},st:()=>G?{px:+G.p.x.toFixed(2),pz:+G.p.z.toFixed(2),hp:Math.round(G.p.hp),en:G.en.length,t:+G.t.toFixed(2),time:+G.time.toFixed(3),lvl:G.lvl,kills:G.kills,boss:!!G.boss,gm:G.gm.length,b:G.b.length,eb:G.eb.length,pk:G.pk.length,w:Object.keys(G.w).join(','),bt:G.btT>0,star:G.starT>0,nuke:!!G.nuke,sup:G.sup?G.sup.length:0,supC:G.supC||0,dead:!!G.dead,mode}:null,ens:()=>G?G.en.filter(e=>e._i).slice(0,4000).map(e=>[e._i,+e.x.toFixed(2),+e.z.toFixed(2),e.t,e.el?1:0,e.child?1:0,+(e.s||0).toFixed(2),+(e.hp/e.max).toFixed(2)]):[]}:{})};
 })();

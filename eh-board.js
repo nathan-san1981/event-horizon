@@ -86,7 +86,7 @@
   function botsHTML(b) {
     if (!b.bots || !b.bots.length) return '';
     const by = b.by || 't', rows = b.bots.slice().sort((x, y) => (y[by] || 0) - (x[by] || 0));
-    return `<p class="msg bots">🤖 Computer players · same game, same luck, not on the board</p><ol class="bots">` + rows.map(r => `<li><span class="rk">🤖</span><span>${charE(r.char)}</span><span class="nm">${esc(r.name)}</span><span class="t">${val(r, by)}<small>${nf(r.runs)} run${r.runs === 1 ? '' : 's'} · usually ${tm(r.avg)}</small></span></li>`).join('') + '</ol>';
+    return `<p class="msg bots">🤖 Computer players · same game, same luck, not on the board</p><ol class="bots">` + rows.map(r => `<li><span class="rk">🤖</span><span>${charE(r.char)}</span><span class="nm">${esc(r.name)}${({nova:' · all-out attack',comet:' · gem chaser',halo:' · careful survivor',orbit:' · circles the swarm'})[String(r.name).toLowerCase()] || ''}</span><span class="t">${val(r, by)}<small>${nf(r.runs)} run${r.runs === 1 ? '' : 's'} · usually ${tm(r.avg)}</small></span></li>`).join('') + '</ol>';
   }
 
   /* ---- a run ticket when a run starts (a posted time can't be longer than its ticket is old) ---- */

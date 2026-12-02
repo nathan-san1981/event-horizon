@@ -41,7 +41,7 @@ header .hint{margin-left:auto;font-size:13px}
           const v = p.bot ? null : [...tiles].find(([, t]) => t.bot); if (!v) continue; v[1].el.remove(); tiles.delete(v[0]);
         }
         const el = document.createElement('div'); el.className = 'tile'; const f = document.createElement('iframe');
-        f.src = 'index.html?intro=off&see=' + encodeURIComponent(p.id) + (tb ? '&board=' + encodeURIComponent(tb) : ''); f.allow = 'autoplay'; f.title = (p.bot ? '🤖 ' : '') + (p.name || 'A game');
+        f.src = 'index.html?intro=off&see=' + encodeURIComponent(p.id) + (tb ? '&board=' + encodeURIComponent(tb) : ''); f.allow = 'autoplay'; f.title = (p.bot ? '🤖 ' : '') + (p.name || 'A game') + (p.bot ? ({nova:' · all-out attack',comet:' · gem chaser',halo:' · careful survivor',orbit:' · circles the swarm'})[String(p.name).toLowerCase()] || '' : '');
         el.appendChild(f); grid.appendChild(el); tiles.set(p.id, { el, seen: now, bot: !!p.bot });
       }
       for (const [id, t] of tiles) { if (ids.has(id)) continue; t.el.classList.add('gone'); if (now - t.seen > 9000) { t.el.remove(); tiles.delete(id); } }
