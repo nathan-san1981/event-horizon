@@ -247,7 +247,7 @@ const BOTSTY = {nova:'all-out attack',comet:'gem chaser',halo:'careful survivor'
     const v = E('scView'); if (!v) return; const c = v.querySelector('.card');
     const inp = E('scText'), keep = inp ? inp.value : '', had = document.activeElement === inp, ul0 = c.querySelector('ul'), atEnd = !ul0 || ul0.scrollHeight - ul0.scrollTop - ul0.clientHeight < 40, top0 = c.scrollTop;
     const lv = liveNow.filter(p => !p.me);
-    const rows = lv.length ? lv.map(p => `<div class="row"><span>${charE(p.char)}</span><span class="nm">${p.bot ? '🤖 ' : ''}${esc(p.name)}${p.bot && BOTSTY[String(p.name).toLowerCase()] ? ' · ' + BOTSTY[String(p.name).toLowerCase()] : ''}</span><span class="st">${tm(p.t)} · LV ${p.lvl}${p.watch ? ' · 👀' + p.watch : ''}</span><button data-sc="watch" data-id="${esc(p.id)}" data-name="${esc(p.name)}">👀 Watch</button></div>`).join('')
+    const rows = lv.length ? lv.map(p => `<div class="row"><span>${charE(p.char)}</span><span class="nm">${p.bot ? '🤖 ' : ''}${esc(p.name)}${p.bot ? ' (bot)' + (BOTSTY[String(p.name).toLowerCase()] ? ' · ' + BOTSTY[String(p.name).toLowerCase()] : '') : ''}</span><span class="st">${tm(p.t)} · LV ${p.lvl}${p.watch ? ' · 👀' + p.watch : ''}</span><button data-sc="watch" data-id="${esc(p.id)}" data-name="${esc(p.name)}">👀 Watch</button></div>`).join('')
       : `<p class="msg">Nobody else is playing right now.</p>`;
     const list = msgs.length ? msgs.slice(-80).map(m => m.sys ? `<li class="sys">${esc(m.text)}<i>${ago(m.at)}</i></li>` : `<li><b>${esc(m.name)}</b> ${esc(m.text)}<i>${ago(m.at)}</i></li>`).join('') : `<li style="color:var(--dim)">No messages yet. Say hi.</li>`;
     c.innerHTML = `<h3>💬 Chat · Watch · Tournaments</h3>${cupHTML()}${daresHTML()}
@@ -333,7 +333,7 @@ const BOTSTY = {nova:'all-out attack',comet:'gem chaser',halo:'careful survivor'
     if (me.mir && Date.now() - svLast > (svS.length < 4 ? 400 : 2000)) svPing();
     let dl = ''; if (me.mir) { let g = null; try { g = window.EH_GW && window.EH_GW(); } catch (e) {} if (g && g.delN > 3 && SV.ok) dl = ` · ${Math.max(0, g.delay).toFixed(1)} s behind`; }
     if (info && info.bot) me.bot = true;
-    if (info && info.name) E('scWTop').textContent = me.mir ? `👀 ${me.bot ? '🤖 ' : ''}${info.name}${me.bot && BOTSTY[String(info.name).toLowerCase()] ? ' · ' + BOTSTY[String(info.name).toLowerCase()] : ''}` + (info.watch > 1 ? ` · ${info.watch} watching` : '') + dl
+    if (info && info.name) E('scWTop').textContent = me.mir ? `👀 ${me.bot ? '🤖 ' : ''}${info.name}${me.bot ? ' (bot)' + (BOTSTY[String(info.name).toLowerCase()] ? ' · ' + BOTSTY[String(info.name).toLowerCase()] : '') : ''}` + (info.watch > 1 ? ` · ${info.watch} watching` : '') + dl
       : `${info.name} · ${tm(info.t || 0)} · LV ${info.lvl || 1} · ${Number(info.kills || 0).toLocaleString()} 💀` + (info.watch > 1 ? ` · 👀 ${info.watch}` : '');
     if (me.mir && !me.over) { let st = null; try { st = mir().stat(); } catch (e) {} const n = E('scWNote');
       if (st && n) { const h = st.hold; if (h !== me.h) { me.h = h; me.hAt = Date.now(); } const t = !st.ready ? 'Getting the game…' : Date.now() - me.hAt < 600 ? '' : h === 'g3level' ? me.name + ' is choosing an upgrade…' : h === 'g3chest' ? me.name + ' is opening treasure…' : h === 'g3pause' ? me.name + ' paused the game' : h === 'g3duel' ? (dwOn() ? '' : me.name + ' is in a boss duel…') : ''; n.hidden = !t; n.textContent = t; } }
